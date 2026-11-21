@@ -28,8 +28,7 @@ const PROGRESS_STEPS_ON_THREAD := 8
 ## A loading screen has no gameplay to protect; it still buys a responsive bar and a tab the browser does not think hung.
 @export_range(1.0, 500.0, 1.0) var boost_budget_ms: float = 12.0
 
-## Steps between budget checks.
-## Reading the clock per step dominates cheap steps; every 32 lets an overshoot reach at most 31 extra steps.
+## Steps between progress reports. The deadline itself is checked after every step: a step can be heavy (one [DotHashJob] chunk is a 256 KiB read and hash, tens of ms in a browser), so 32 steps between clock reads overshot a 2 ms budget by whole frames (hundreds of ms of "Unpacking" with a frozen tab). A clock read is about a microsecond, a step never is.
 @export_range(1, 4096, 1) var steps_per_budget_check: int = 32
 
 @export_group("Threading")
@@ -228,8 +227,9 @@ func _process(_delta: float) -> void:
 
 		if steps % steps_per_budget_check == 0:
 			job.report_progress()
-			if Time.get_ticks_usec() >= deadline:
-				return
+		if Time.get_ticks_usec() >= deadline:
+			job.report_progress()
+			return
 
 	if is_idle():
 		idle.emit()
