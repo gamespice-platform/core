@@ -29,16 +29,29 @@
    * index, the last objects) waited for the next equally slow one and was lost when the page closed.
    * This keeps the store's {path: timestamp} set in memory, learned from one real walk and updated from
    * the saves' own committed put/delete calls, and answers the walk from it. A store whose count() no
-   * longer matches (another tab wrote it) or a save that aborted drops the copy, and the next save walks.
-   * It also numbers the saves, so GSWeb.flush_filesystem can wait for one that began after its writes. */
+   * longer matches (another tab wrote it) drops the copy, and the next save walks. An aborted save changed
+   * nothing, so the copy stays right and the retry is as fast as the save before it.
+   * It also numbers the saves, so GSWeb.flush_filesystem can wait for one that began after its writes.
+   *
+   * Chrome refuses a single IndexedDB value over its message limit (about 127 MiB: "The serialized keys
+   * and/or value are too large"). IDBFS stores each file as one value and writes every changed file in one
+   * transaction, so a single large user:// file (a 273 MiB game pack in the release smoke) aborted every
+   * save for good, taking the content index and every downloaded object with it. A file over
+   * gsWeb.idbPartBytes is stored as a head record plus parts under "<path>\u0001<n>" keys. The parts have
+   * no timestamp, so they stay out of the timestamp index that IDBFS lists, and get() joins them again. */
   var STORE = 'FILE_DATA';
+  var PART = '\u0001';
+  w.idbPartBytes = 32 * 1024 * 1024;
+  w.idbPartedFiles = 0;
   var known = {};            // db name -> {path: Date}, or absent when it must be walked
-  var txOps = new WeakMap(); // readwrite transaction -> [[path, Date | null]]
+  var txOps = new WeakMap(); // readwrite transaction -> [[path, Date | null, request]]
   var current = null;        // the save whose remote set is being handed to IDBFS
 
   function forget(dbName) { delete known[dbName]; }
+  function partRange(path) { return IDBKeyRange.bound(path + PART, path + PART + '￿'); }
+  function partKey(path, i) { return path + PART + ('00000' + i).slice(-6); }
 
-  function noteWrite(store, path, stamp) {
+  function noteWrite(store, path, stamp, req) {
     var tx = store.transaction;
     var db = tx.db.name;
     if (current) { current.tx = tx; }
@@ -47,33 +60,100 @@
     if (!ops) {
       ops = [];
       txOps.set(tx, ops);
+      /* Only a committed write that succeeded changes the store (IDBFS lets one failed put pass with preventDefault). */
       tx.addEventListener('complete', function () {
         var set = known[db];
         if (!set) { return; }
         for (var i = 0; i < ops.length; i++) {
+          if (ops[i][2].error) { continue; }
           if (ops[i][1] === null) { delete set[ops[i][0]]; } else { set[ops[i][0]] = ops[i][1]; }
         }
       });
-      tx.addEventListener('abort', function () { forget(db); });
     }
-    ops.push([path, stamp]);
+    ops.push([path, stamp, req]);
   }
 
   function installIdbfsRemoteCache() {
-    if (typeof IDBIndex === 'undefined' || typeof IDBObjectStore === 'undefined') { return; }
+    if (typeof IDBIndex === 'undefined' || typeof IDBObjectStore === 'undefined' || typeof IDBKeyRange === 'undefined') { return; }
     var origPut = IDBObjectStore.prototype.put;
     var origDelete = IDBObjectStore.prototype.delete;
+    var origGet = IDBObjectStore.prototype.get;
     var origKeyCursor = IDBIndex.prototype.openKeyCursor;
 
     IDBObjectStore.prototype.put = function (value, key) {
-      var req = origPut.apply(this, arguments);
-      if (this.name === STORE) { noteWrite(this, key, value && value.timestamp); }
+      if (this.name !== STORE || typeof key !== 'string') { return origPut.apply(this, arguments); }
+      var data = value && value.contents;
+      if (data && data.byteLength !== undefined) {
+        origDelete.call(this, partRange(key)); // the parts of an earlier, larger version
+        var limit = w.idbPartBytes;
+        if (limit > 0 && data.byteLength > limit) {
+          var bytes = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength);
+          var n = Math.ceil(bytes.byteLength / limit);
+          for (var i = 0; i < n; i++) {
+            /* slice, not subarray: a view would clone its whole backing buffer, which is what passed the limit. */
+            origPut.call(this, { part: bytes.slice(i * limit, Math.min((i + 1) * limit, bytes.byteLength)) }, partKey(key, i));
+          }
+          /* contents stays an empty array so an older shell loads an empty file instead of failing the whole load. */
+          value = { timestamp: value.timestamp, mode: value.mode, contents: new Uint8Array(0), parts: n, size: bytes.byteLength };
+          w.idbPartedFiles++;
+        } else if (data.buffer && data.byteLength < data.buffer.byteLength) {
+          /* MEMFS hands over a view into a buffer up to 1/8 larger than the file; store only the file. */
+          value = { timestamp: value.timestamp, mode: value.mode, contents: data.slice() };
+        }
+      }
+      var req = origPut.call(this, value, key);
+      noteWrite(this, key, value && value.timestamp, req);
       return req;
     };
     IDBObjectStore.prototype.delete = function (key) {
       var req = origDelete.apply(this, arguments);
-      if (this.name === STORE) { noteWrite(this, key, null); }
+      if (this.name === STORE && typeof key === 'string') {
+        origDelete.call(this, partRange(key));
+        noteWrite(this, key, null, req);
+      }
       return req;
+    };
+    /* IDBFS reads a file with get(path) when it loads user://; a parted file comes back whole. A head whose
+     * parts are missing loads as an empty file dated 0, so the next save writes the file again. */
+    IDBObjectStore.prototype.get = function (key) {
+      var req = origGet.apply(this, arguments);
+      if (this.name !== STORE || typeof key !== 'string') { return req; }
+      var store = this;
+      var fake = { onsuccess: null, onerror: null, result: undefined, error: null, readyState: 'pending', source: store, transaction: store.transaction };
+      var succeed = function (result) {
+        fake.result = result;
+        fake.readyState = 'done';
+        if (fake.onsuccess) { fake.onsuccess({ target: fake }); }
+      };
+      var fail = function (event, error) {
+        fake.error = error;
+        fake.readyState = 'done';
+        if (fake.onerror) { fake.onerror(event); }
+      };
+      req.onsuccess = function () {
+        var head = req.result;
+        if (!head || !head.parts) { succeed(head); return; }
+        var all = store.getAll(partRange(key));
+        all.onsuccess = function () {
+          var parts = all.result || [];
+          var out = new Uint8Array(head.size);
+          var at = 0;
+          for (var i = 0; i < parts.length && at <= head.size; i++) {
+            var p = parts[i].part;
+            if (!p || at + p.byteLength > head.size) { at = -1; break; }
+            out.set(p instanceof Uint8Array ? p : new Uint8Array(p), at);
+            at += p.byteLength;
+          }
+          if (parts.length !== head.parts || at !== head.size) {
+            succeed({ timestamp: new Date(0), mode: head.mode, contents: new Uint8Array(0) });
+            return;
+          }
+          succeed({ timestamp: head.timestamp, mode: head.mode, contents: out });
+        };
+        all.onerror = function (event) { fail(event, all.error); };
+      };
+      req.onerror = function (event) { fail(event, req.error); };
+      return fake;
     };
 
     IDBIndex.prototype.openKeyCursor = function () {
@@ -133,7 +213,7 @@
       if (!set) {
         walk();
       } else {
-        var count = index.objectStore.count();
+        var count = index.count(); // the index, not the store: parts have no timestamp and are not files
         count.onsuccess = function () {
           var now = known[dbName];
           if (now && Object.keys(now).length === count.result) { serveKnown(now); return; }

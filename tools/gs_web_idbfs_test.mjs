@@ -1,7 +1,8 @@
 // node tools/gs_web_idbfs_test.mjs: gs_web.js's IDBFS key-walk cache against a mocked IndexedDB,
 // driven the way Emscripten 4's IDBFS.getRemoteSet and reconcile drive it. No browser needed.
 // Checks: the first save walks, later saves are answered from memory with the same set, committed
-// put/delete keep it right, a count() mismatch (another tab) or an abort walks again, and the saves are numbered.
+// put/delete keep it right, a count() mismatch (another tab) walks again, an abort changes nothing, the saves are
+// numbered, and a file over the per-value limit is stored in parts that get() joins again.
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
@@ -11,34 +12,50 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(here, '../addons/gs_core/web/gs_web.js'), 'utf8');
 
 const tick = (fn) => setImmediate(fn);
-class Req { constructor() { this.onsuccess = null; this.onerror = null; this.result = undefined; } }
+class Req { constructor() { this.onsuccess = null; this.onerror = null; this.result = undefined; this.error = null; } }
+class KeyRange { constructor(lo, hi) { this.lo = lo; this.hi = hi; } has(k) { return k >= this.lo && k <= this.hi; } }
+const IDBKeyRange = { bound: (lo, hi) => new KeyRange(lo, hi) };
+const inIndex = (v) => v && v.timestamp instanceof Date;
 class Tx {
-  constructor(db, mode) { this.db = db; this.mode = mode; this.l = { complete: [], abort: [] }; this.pending = 0; this.fail = false; this.oncomplete = null; this.onabort = null; this.onerror = null; tick(() => this._maybeEnd()); }
+  constructor(db, mode) { this.db = db; this.mode = mode; this.l = { complete: [], abort: [] }; this.pending = 0; this.fail = false; this.ops = []; this.oncomplete = null; this.onabort = null; this.onerror = null; tick(() => this._maybeEnd()); }
   addEventListener(t, f) { this.l[t].push(f); }
   objectStore() { return new IDBObjectStore(this); }
   _req(work) { const r = new Req(); this.pending++; tick(() => { r.result = work(); this.pending--; if (r.onsuccess) r.onsuccess({ target: r }); tick(() => this._maybeEnd()); }); return r; }
-  _maybeEnd() { if (this.pending || this.ended) return; this.ended = true; const t = this.fail ? 'abort' : 'complete'; if (!this.fail) Object.assign(this.db.data, this.staged || {}); for (const k of this.deleted || []) delete this.db.data[k]; this.l[t].forEach((f) => f({})); const h = this.fail ? this.onabort : this.oncomplete; if (h) h({ target: { error: 'x' }, preventDefault() {} }); }
+  _maybeEnd() {
+    if (this.pending || this.ended) return; this.ended = true; const t = this.fail ? 'abort' : 'complete';
+    if (!this.fail) for (const [k, v] of this.ops) { if (k instanceof KeyRange) { for (const x of Object.keys(this.db.data)) if (k.has(x)) delete this.db.data[x]; } else if (v === undefined) delete this.db.data[k]; else this.db.data[k] = v; }
+    this.l[t].forEach((f) => f({})); const h = this.fail ? this.onabort : this.oncomplete; if (h) h({ target: { error: 'x' }, preventDefault() {} });
+  }
 }
+let maxValue = Infinity; // like Chrome's per-value limit: a bigger put aborts the transaction
 class IDBObjectStore {
   constructor(tx) { this.transaction = tx; this.name = 'FILE_DATA'; }
   index(name) { return new IDBIndex(this, name); }
   count() { return this.transaction._req(() => Object.keys(this.transaction.db.data).length); }
-  put(value, key) { const tx = this.transaction; tx.staged = tx.staged || {}; return tx._req(() => { tx.staged[key] = value; }); }
-  delete(key) { const tx = this.transaction; tx.deleted = tx.deleted || []; return tx._req(() => { tx.deleted.push(key); }); }
+  put(value, key) {
+    const tx = this.transaction; const c = value && (value.contents || value.part);
+    const size = c && c.buffer ? c.buffer.byteLength : 0;
+    if (size > maxValue) tx.fail = true;
+    tx.ops.push([key, value]); return tx._req(() => undefined);
+  }
+  delete(key) { const tx = this.transaction; tx.ops.push([key, undefined]); return tx._req(() => undefined); }
+  get(key) { const d = this.transaction.db.data; return this.transaction._req(() => d[key]); }
+  getAll(range) { const d = this.transaction.db.data; return this.transaction._req(() => Object.keys(d).sort().filter((k) => range.has(k)).map((k) => d[k])); }
 }
 let realSteps = 0;
 class IDBIndex {
   constructor(store, name) { this.objectStore = store; this.name = name; }
+  count() { const d = this.objectStore.transaction.db.data; return this.objectStore.transaction._req(() => Object.keys(d).filter((k) => inIndex(d[k])).length); }
   openKeyCursor() {
-    const r = new Req(); const keys = Object.keys(this.objectStore.transaction.db.data).sort(); let i = 0;
-    const tx = this.objectStore.transaction; const data = tx.db.data;
+    const r = new Req(); const tx = this.objectStore.transaction; const data = tx.db.data;
+    const keys = Object.keys(data).filter((k) => inIndex(data[k])).sort(); let i = 0;
     const fire = () => { tx.pending++; tick(() => { tx.pending--; realSteps++; r.result = i < keys.length ? { primaryKey: keys[i], key: data[keys[i]].timestamp, continue() { i++; fire(); } } : null; r.onsuccess({ target: r }); tick(() => tx._maybeEnd()); }); };
     fire();
     return r;
   }
 }
 
-const ctx = { window: {}, console: { error() {}, log: console.log }, performance, IDBIndex, IDBObjectStore, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout };
+const ctx = { window: {}, console: { error() {}, log: console.log }, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout };
 ctx.window.addEventListener = () => {};
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
@@ -49,14 +66,14 @@ function getRemoteSet(db, cb) {
   const entries = {}; const tx = new Tx(db, 'readonly'); const index = tx.objectStore('FILE_DATA').index('timestamp');
   index.openKeyCursor().onsuccess = (event) => { const c = event.target.result; if (!c) return cb({ db, entries }); entries[c.primaryKey] = { timestamp: c.key }; c.continue(); };
 }
-function sync(db, local) {
+function sync(db, local, contents = {}) {
   return new Promise((resolve) => getRemoteSet(db, (remote) => {
     const create = Object.keys(local).filter((k) => !remote.entries[k] || remote.entries[k].timestamp.getTime() !== local[k].getTime());
     const remove = Object.keys(remote.entries).filter((k) => !local[k]);
     if (!create.length && !remove.length) return resolve(remote);
     const tx = new Tx(db, 'readwrite'); const store = tx.objectStore('FILE_DATA');
     tx.oncomplete = () => resolve(remote); tx.onabort = () => resolve(remote);
-    for (const p of create) store.put({ timestamp: local[p], contents: 1 }, p);
+    for (const p of create) store.put({ timestamp: local[p], mode: 33188, contents: contents[p] || 1 }, p);
     for (const p of remove) store.delete(p);
   }));
 }
@@ -84,7 +101,7 @@ check(w.idbSyncDone === w.idbSyncStarted && w.idbSyncStarted === 3, 'every save 
 db.data['/userfs/other'] = { timestamp: T(9) };
 r = await sync(db, local);
 check(w.idbWalks === 2 && r.entries['/userfs/other'], 'a count mismatch walks again and sees the other file');
-// A save whose transaction aborts drops the copy.
+// A save whose transaction aborts leaves the store and the remembered set as they were.
 const origPut = IDBObjectStore.prototype.put;
 local['/userfs/f5'] = T(7);
 IDBObjectStore.prototype.put = function (v, k) { this.transaction.fail = true; return origPut.call(this, v, k); };
@@ -94,9 +111,43 @@ IDBObjectStore.prototype.put = origPut;
 check(w.idbSyncFailed === 1 && w.idbSyncDone < w.idbSyncStarted, 'an aborted save is counted and not complete');
 const beforeRetry = { data: { ...db.data } };
 r = await sync(db, local);
-check(w.idbWalks === walksBefore + 1 && sameSet(r, beforeRetry), 'after an abort the next save walks and reads the store as it is');
+check(w.idbWalks === walksBefore && sameSet(r, beforeRetry), 'an aborted save changed nothing, so the retry is served from memory and matches the store');
 r = await sync(db, local);
 check(sameSet(r, db) && db.data['/userfs/f5'].timestamp.getTime() === 7000, 'and the retried write landed');
+
+// A file bigger than the per-value limit (the 273 MiB pack) is stored in parts and read back whole.
+const load = (key) => new Promise((resolve, reject) => { const g = new Tx(db, 'readonly').objectStore('FILE_DATA').get(key); g.onsuccess = (e) => resolve(e.target.result); g.onerror = reject; });
+w.idbPartBytes = 1024; maxValue = 1500;
+const big = new Uint8Array(5000); for (let i = 0; i < big.length; i++) big[i] = (i * 7) & 255;
+const backing = new Uint8Array(5600); backing.set(big); const view = backing.subarray(0, 5000); // MEMFS spare capacity
+const small = new Uint8Array(1000); small.fill(3); const smallView = new Uint8Array(1120).subarray(0, 1000); smallView.set(small);
+local['/userfs/pack.pck'] = T(20); local['/userfs/index.json'] = T(20);
+const failedBefore = w.idbSyncFailed; const walksBig = w.idbWalks;
+await sync(db, local, { '/userfs/pack.pck': view, '/userfs/index.json': smallView });
+check(w.idbSyncFailed === failedBefore && db.data['/userfs/index.json'], 'an oversize file no longer aborts the save, and the other file in it lands');
+const partKeys = Object.keys(db.data).filter((k) => k.startsWith('/userfs/pack.pck\u0001'));
+check(partKeys.length === 5 && db.data['/userfs/pack.pck'].parts === 5 && db.data['/userfs/pack.pck'].contents.length === 0, 'the big file is a head plus 5 parts');
+let got = await load('/userfs/pack.pck');
+check(got.contents.length === 5000 && got.contents.every((b, i) => b === big[i]) && got.timestamp.getTime() === 20000 && got.mode === 33188, 'get() returns the parted file whole, with its date and mode');
+check(db.data['/userfs/index.json'].contents.buffer.byteLength === 1000, 'a small file is stored without MEMFS spare capacity');
+r = await sync(db, local);
+check(w.idbWalks === walksBig && !r.entries['/userfs/pack.pck\u0001000000'] && sameSet(r, { data: Object.fromEntries(Object.entries(db.data).filter(([, v]) => v.timestamp)) }), 'parts are not files: no walk, no part keys in the remote set');
+// The file shrinks below the limit: its parts go.
+local['/userfs/pack.pck'] = T(21);
+await sync(db, local, { '/userfs/pack.pck': new Uint8Array(10) });
+check(!Object.keys(db.data).some((k) => k.startsWith('/userfs/pack.pck\u0001')) && (await load('/userfs/pack.pck')).contents.length === 10, 'a file that shrinks leaves no parts behind');
+// Grow it again, then delete it: head and parts go.
+local['/userfs/pack.pck'] = T(22);
+await sync(db, local, { '/userfs/pack.pck': big });
+delete local['/userfs/pack.pck'];
+await sync(db, local);
+check(!Object.keys(db.data).some((k) => k.startsWith('/userfs/pack.pck')), 'deleting a parted file removes its parts');
+// A head whose parts went missing loads as an empty, undated file, so the next save writes it again.
+local['/userfs/pack.pck'] = T(23);
+await sync(db, local, { '/userfs/pack.pck': big });
+delete db.data['/userfs/pack.pck\u0001000002'];
+got = await load('/userfs/pack.pck');
+check(got.contents.length === 0 && got.timestamp.getTime() === 0, 'a head with missing parts loads empty and dated 0');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
