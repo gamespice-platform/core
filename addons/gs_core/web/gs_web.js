@@ -6,7 +6,11 @@
   'use strict';
   if (window.gsWeb) { return; }
 
-  var w = { version: 1, fsSyncFailures: 0, storageEstimate: '', published: {}, publishedAt: {} };
+  var w = {
+    version: 2, fsSyncFailures: 0, storageEstimate: '', published: {}, publishedAt: {},
+    /* IndexedDB saves of user:// (see installIdbfsRemoteCache): started, the last one known complete, failed, and how. */
+    idbSyncStarted: 0, idbSyncDone: 0, idbSyncFailed: 0, idbSyncLastMs: 0, idbCacheServed: 0, idbWalks: 0
+  };
   window.gsWeb = w;
 
   /* The engine only prints a failed IndexedDB save; counting the print is the one way to see it. */
@@ -17,6 +21,142 @@
     }
     return origError.apply(console, arguments);
   };
+
+  /* Emscripten's IDBFS starts every save of user:// by walking the whole store with a key cursor, one
+   * cursor.continue() per file. Each step is one browser task, and while the game's main loop is busy
+   * Chrome answers about one per frame: a 900-file cache took 20-27 s per save in the release smoke,
+   * against 0.1 s idle. Saves run one at a time, so what a game wrote during a slow save (the content
+   * index, the last objects) waited for the next equally slow one and was lost when the page closed.
+   * This keeps the store's {path: timestamp} set in memory, learned from one real walk and updated from
+   * the saves' own committed put/delete calls, and answers the walk from it. A store whose count() no
+   * longer matches (another tab wrote it) or a save that aborted drops the copy, and the next save walks.
+   * It also numbers the saves, so GSWeb.flush_filesystem can wait for one that began after its writes. */
+  var STORE = 'FILE_DATA';
+  var known = {};            // db name -> {path: Date}, or absent when it must be walked
+  var txOps = new WeakMap(); // readwrite transaction -> [[path, Date | null]]
+  var current = null;        // the save whose remote set is being handed to IDBFS
+
+  function forget(dbName) { delete known[dbName]; }
+
+  function noteWrite(store, path, stamp) {
+    var tx = store.transaction;
+    var db = tx.db.name;
+    if (current) { current.tx = tx; }
+    if (typeof path !== 'string' || (stamp !== null && !(stamp instanceof Date))) { forget(db); return; }
+    var ops = txOps.get(tx);
+    if (!ops) {
+      ops = [];
+      txOps.set(tx, ops);
+      tx.addEventListener('complete', function () {
+        var set = known[db];
+        if (!set) { return; }
+        for (var i = 0; i < ops.length; i++) {
+          if (ops[i][1] === null) { delete set[ops[i][0]]; } else { set[ops[i][0]] = ops[i][1]; }
+        }
+      });
+      tx.addEventListener('abort', function () { forget(db); });
+    }
+    ops.push([path, stamp]);
+  }
+
+  function installIdbfsRemoteCache() {
+    if (typeof IDBIndex === 'undefined' || typeof IDBObjectStore === 'undefined') { return; }
+    var origPut = IDBObjectStore.prototype.put;
+    var origDelete = IDBObjectStore.prototype.delete;
+    var origKeyCursor = IDBIndex.prototype.openKeyCursor;
+
+    IDBObjectStore.prototype.put = function (value, key) {
+      var req = origPut.apply(this, arguments);
+      if (this.name === STORE) { noteWrite(this, key, value && value.timestamp); }
+      return req;
+    };
+    IDBObjectStore.prototype.delete = function (key) {
+      var req = origDelete.apply(this, arguments);
+      if (this.name === STORE) { noteWrite(this, key, null); }
+      return req;
+    };
+
+    IDBIndex.prototype.openKeyCursor = function () {
+      if (arguments.length || this.name !== 'timestamp' || this.objectStore.name !== STORE) {
+        return origKeyCursor.apply(this, arguments);
+      }
+      var index = this;
+      var dbName = index.objectStore.transaction.db.name;
+      var save = { seq: ++w.idbSyncStarted, t0: performance.now(), tx: null };
+      var fake = { onsuccess: null, onerror: null, result: null, readyState: 'pending' };
+
+      /* Hands IDBFS one cursor; the last call (cursor null) is where it starts the readwrite reconcile. */
+      function deliver(cursor) {
+        fake.result = cursor;
+        if (cursor) { fake.onsuccess({ target: fake }); return; }
+        fake.readyState = 'done';
+        current = save;
+        try { fake.onsuccess({ target: fake }); } finally { current = null; }
+        finishSave(save);
+      }
+
+      function serveKnown(set) {
+        w.idbCacheServed++;
+        var paths = Object.keys(set);
+        var i = 0;
+        var more = true;
+        var step = function () { more = true; };
+        while (more) {
+          more = false;
+          if (i >= paths.length) { deliver(null); return; }
+          var p = paths[i++];
+          deliver({ primaryKey: p, key: set[p], continue: step });
+        }
+      }
+
+      function walk() {
+        w.idbWalks++;
+        var seen = {};
+        var req = origKeyCursor.call(index);
+        req.onsuccess = function (event) {
+          var cursor = event.target.result;
+          if (cursor) {
+            seen[cursor.primaryKey] = cursor.key;
+            deliver(cursor);
+            return;
+          }
+          known[dbName] = seen;
+          deliver(null);
+        };
+        req.onerror = function (event) {
+          forget(dbName);
+          if (fake.onerror) { fake.onerror(event); }
+        };
+      }
+
+      var set = known[dbName];
+      if (!set) {
+        walk();
+      } else {
+        var count = index.objectStore.count();
+        count.onsuccess = function () {
+          var now = known[dbName];
+          if (now && Object.keys(now).length === count.result) { serveKnown(now); return; }
+          forget(dbName);
+          walk();
+        };
+      }
+      return fake;
+    };
+  }
+
+  /* A save is complete once its reconcile transaction commits, or at once when it had nothing to write. */
+  function finishSave(save) {
+    var done = function () {
+      w.idbSyncDone = Math.max(w.idbSyncDone, save.seq);
+      w.idbSyncLastMs = Math.round(performance.now() - save.t0);
+    };
+    if (!save.tx) { done(); return; }
+    save.tx.addEventListener('complete', done);
+    save.tx.addEventListener('abort', function () { w.idbSyncFailed++; });
+  }
+
+  try { installIdbfsRemoteCache(); } catch (err) { /* the engine's own walk still works */ }
 
   /* Ctrl+W/T/N cannot be cancelled by a page; the leave prompt covers them while armed. */
   var guard = window.__gsTabGuard = window.__gsTabGuard || { armed: false };

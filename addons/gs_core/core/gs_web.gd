@@ -172,19 +172,56 @@ static func sync_failures() -> int:
 	return int(n) if n != null else 0
 
 
-## Syncs, waits, and syncs again while the engine reports a failed save, up to [param attempts] times.
-## The engine's callback is not visible, so the wait is a fixed [param settle_s] per attempt. Fails with [code]CODE_IO[/code] if the last attempt still reported a failure, and succeeds off-web.
-static func flush_filesystem(tree: SceneTree, attempts: int = 3, settle_s: float = 1.0) -> GSResult:
+## Saves [code]user://[/code] to IndexedDB and waits until a save begun after this call commits, up to [param attempts] tries.
+## gs_web.js 2 numbers the engine's saves: each try waits up to [param wait_s] and a slow save is waited out, not taken for done;
+## an older gs_web.js gets a fixed [param settle_s]. Fails with [code]CODE_IO[/code] when every try failed or timed out; succeeds off-web.
+static func flush_filesystem(tree: SceneTree, attempts: int = 3, settle_s: float = 1.0, wait_s: float = 60.0) -> GSResult:
 	if not available() or tree == null:
 		return GSResult.success(true)
+	var p: Variant = page()
+	var tracked: bool = p != null and typeof(p.idbSyncStarted) != TYPE_NIL
 	for attempt in maxi(attempts, 1):
 		var before := sync_failures()
-		sync_filesystem()
-		await tree.create_timer(settle_s).timeout
-		if sync_failures() == before:
-			return GSResult.success(true)
+		var verdict := FLUSH_PENDING
+		if tracked:
+			var started := int(p.idbSyncStarted)
+			var aborted := int(p.idbSyncFailed)
+			var t0 := Time.get_ticks_msec()
+			sync_filesystem()
+			var give_up := t0 + int(maxf(wait_s, settle_s) * 1000.0)
+			while verdict == FLUSH_PENDING and Time.get_ticks_msec() < give_up:
+				await tree.process_frame
+				verdict = flush_verdict(started, int(p.idbSyncDone), before + aborted, sync_failures() + int(p.idbSyncFailed))
+			if verdict == FLUSH_DONE:
+				return GSResult.success(true)
+			if verdict == FLUSH_PENDING:
+				GSLog.warn(SYNC_CHANNEL, "browser storage save is still running; waiting again", {"attempt": attempt + 1, "of": attempts, "waited_ms": Time.get_ticks_msec() - t0, "last_save_ms": int(p.idbSyncLastMs)})
+				continue
+		else:
+			sync_filesystem()
+			await tree.create_timer(settle_s).timeout
+			if sync_failures() == before:
+				return GSResult.success(true)
 		GSLog.warn(SYNC_CHANNEL, "browser storage save failed; trying again", {"attempt": attempt + 1, "of": attempts})
 	return GSResult.fail(GSError.CODE_IO, "The browser would not save user:// to IndexedDB.")
+
+
+## [method flush_verdict]: no save begun after the request has finished yet.
+const FLUSH_PENDING := 0
+## [method flush_verdict]: a save begun after the request committed.
+const FLUSH_DONE := 1
+## [method flush_verdict]: a save failed (the engine printed it or its transaction aborted).
+const FLUSH_FAILED := 2
+
+
+## Whether a flush requested when [param started_at] saves had begun is over, given the number of the last committed save
+## ([param done_seq]) and the failure counts before and now. A failure wins over a save that also committed.
+static func flush_verdict(started_at: int, done_seq: int, failures_before: int, failures_now: int) -> int:
+	if failures_now > failures_before:
+		return FLUSH_FAILED
+	if done_seq > started_at:
+		return FLUSH_DONE
+	return FLUSH_PENDING
 
 
 ## True when [param current] failures is more than the [param seen] count: the one comparison [method _report_sync_failures] makes.
