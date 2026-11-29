@@ -31,6 +31,13 @@ func sensitive_keys() -> PackedStringArray:
 	return PackedStringArray()
 
 
+## Integer keys that hold a byte size. A file, environment or command-line value for one may be text such as
+## [code]4GB[/code] or [code]512MiB[/code] ([GSBytes]); anything unparseable or negative is refused naming the key.
+## A plain number still means bytes.
+func size_keys() -> PackedStringArray:
+	return PackedStringArray()
+
+
 ## Checks internal consistency after every layer has been applied.
 ## Override for what reflection cannot catch (port range, zero tickrate, URL scheme).
 func validate() -> GSResult:
@@ -107,7 +114,7 @@ func apply_dictionary(
 			)
 			continue
 
-		var coerced := _coerce(d[raw_key], _property_type(key))
+		var coerced := _coerce_key(key, d[raw_key])
 		if not coerced.ok:
 			GSLog.warn(
 				CHANNEL,
@@ -124,6 +131,13 @@ func apply_dictionary(
 		applied.append(key)
 
 	return applied
+
+
+## [method _coerce] for property [param key]: a [method size_keys] entry reads sizes through [GSBytes].
+func _coerce_key(key: String, value: Variant) -> GSResult:
+	if _property_type(key) == TYPE_INT and size_keys().has(key):
+		return GSBytes.parse_variant(value, key)
+	return _coerce(value, _property_type(key))
 
 
 ## Resolves an incoming key name to a real property name.

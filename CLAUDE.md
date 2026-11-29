@@ -26,7 +26,7 @@ The family-wide conventions in [family CLAUDE.md](../../CLAUDE.md#family-wide-co
 | `core/gs_error.gd`, `gs_result.gd` | failure codes (`CODE_*` is the contract); ok/value/error, where reading `.value` on a failure errors |
 | `core/gs_platform.gd`, `gs_web.gd`, `web/gs_web.js` | cached capability detection; JavaScriptBridge access, safe on every platform. Nothing evaluates a string (the game origin's CSP has no `unsafe-eval`): browser calls are named functions in `gs_web.js`, which the shell loads |
 | `core/gs_paths.gd` | path sanitisation (traversal refusal), atomic writes |
-| `core/gs_bytes.gd` | `GSBytes` (API 52): `parse`/`parse_variant` turn "4GB", "512MiB" or a byte count into bytes (MB/GB/TB and MiB/GiB/TiB are one 1024 base); bad input is refused naming the field; `examples/bytes_selftest` |
+| `core/gs_bytes.gd` | `GSBytes` (API 52): `parse`/`parse_variant` turn "4GB", "512MiB" or a byte count into bytes (MB/GB/TB and MiB/GiB/TiB are one 1024 base); bad input (1e3, 1_000, a sign, a fractional byte count) is refused naming the field; fractions round half up; the table is shared with website-city `bytes.ts`; a `GSConfig` lists its size fields in `size_keys()` and takes "4GB" for them from file, env and CLI; `examples/bytes_selftest` |
 | `core/gs_log.gd`, `gs_log_bus.gd`, `gs_log_sink.gd` | levelled, channelled logging; its signal carrier; the rotating file sink (a Node) |
 | `core/gs_registry.gd`, `gs_registry_bus.gd` | name to instance, the autoload replacement; its signal carrier |
 | `core/gs_node_ref.gd` | configurable "which node". Read it first |
