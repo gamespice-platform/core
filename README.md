@@ -1,4 +1,4 @@
-[![Core - GameSpice addon](docs/banner.png)](https://moddingcommunity.com/a/24-gs-core)
+[![Core - GameSpice addon](https://raw.githubusercontent.com/gamespice-platform/core/main/docs/banner.png)](https://moddingcommunity.com/a/24-gs-core)
 
 The shared foundation of the [GameSpice](https://github.com/gamespice-platform) family for Godot 4.7+. It holds the small pieces every other addon needs: results and errors, logging, configuration, platform checks, paths, hashing, an HTTP client, a transport layer, reproducible randomness and a loading gate. It is the layer under [GameSpice Server](https://github.com/gamespice-platform/server), [GameSpice Auth](https://github.com/gamespice-platform/auth) and [GameSpice Cloud](https://github.com/gamespice-platform/cloud).
 
