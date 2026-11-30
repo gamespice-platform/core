@@ -82,6 +82,11 @@ signal progress_changed(fraction: float, text: String)
 ## the browser's shader cache so a return visit compiled again. Off warms only the handed-in items.
 @export var warm_game_root: bool = true
 
+## With [member warm_game_root], skip hidden [Node3D] subtrees of [member game_root] ([code]skip_hidden[/code] of
+## [method GSRenderWarmup.collect]): a hidden mesh the game keeps for picking is not drawn, so warming it only costs.
+## Off by default, because a game may keep effects hidden under the root until they fire.
+@export var warm_visible_only: bool = false
+
 ## A warm-up the gate closes under keeps drawing, and a later open reuses it, so every item is drawn once even when a
 ## hold lands mid-warm-up (cancelling logged "warm-up freed with 12 of 13 items never drawn"). Off cancels it on close.
 @export var warm_survives_close: bool = true

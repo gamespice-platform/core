@@ -101,7 +101,10 @@ const PROXY_SURFACES := 0
 
 ## Every [Material] and [Mesh] a subtree draws: geometry's surface and override materials,
 ## and particles' process and draw-pass materials. [param into] dedupes across calls.
-static func collect(root: Node, into: Array = []) -> Array:
+## [param skip_hidden] leaves out a hidden [Node3D] and its whole subtree: a game that folds its
+## boxes into batches keeps the hidden originals for picking, one mesh each (Playlot: ~48k items, ~2k drawn).
+## Off by default, because a game also warms effects it keeps hidden until they fire.
+static func collect(root: Node, into: Array = [], skip_hidden: bool = false) -> Array:
 	if root == null:
 		return into
 	var seen := {}
@@ -110,6 +113,8 @@ static func collect(root: Node, into: Array = []) -> Array:
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var node: Node = stack.pop_back()
+		if skip_hidden and node is Node3D and not (node as Node3D).visible:
+			continue
 		stack.append_array(node.get_children())
 		var found: Array = []
 		if node is MeshInstance3D:

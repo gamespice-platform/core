@@ -5,7 +5,7 @@ extends Node3D
 ## else a path that never nears a wall passes for the one reason it could not fail.
 
 const SECTIONS := 13
-const CHECKS := 77
+const CHECKS := 79
 
 const WORLD := 1
 const PEOPLE := 2
@@ -452,6 +452,15 @@ func _test_render_warmup() -> void:
 	# however many instances share it.
 	_check(items.size() == 4 and items.has(box) and items.has(a) and items.has(b), "collect finds each mesh and material once (%d)" % items.size())
 	_check(GSRenderWarmup.collect(scene, items).size() == 4, "collecting into the same list adds nothing twice")
+	var hidden := Node3D.new()
+	var kept := MeshInstance3D.new()
+	kept.mesh = BoxMesh.new()
+	hidden.add_child(kept)
+	scene.add_child(hidden)
+	hidden.hide()
+	_check(GSRenderWarmup.collect(scene).has(kept.mesh), "collect walks a hidden subtree by default (effects kept hidden until they fire)")
+	_check(GSRenderWarmup.collect(scene, [], true).size() == 4, "skip_hidden leaves a hidden subtree out (its box is the fifth item)")
+	hidden.free()
 
 	var cam := Camera3D.new()
 	cam.near = 0.1
