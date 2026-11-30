@@ -590,7 +590,8 @@ func _begin_warming() -> void:
 	warm.name = "LoadGateWarmup"
 	warm.follow_camera = warm_survives_close
 	warm.timeout_sec = warm_timeout_sec
-	warm.budget_msec = warm_budget_msec
+	# The launch option `cl_warm_frame_ms` (GSLoadBudget) beats the gate's own budget, for every game alike; 0 is one unbudgeted round.
+	warm.budget_msec = GSLoadBudget.warm_frame_ms(warm_budget_msec)
 	# The camera is often under a frozen body, and a disabled warm-up never times out.
 	warm.process_mode = Node.PROCESS_MODE_ALWAYS
 	warm.add_items(collect_warm_items())
