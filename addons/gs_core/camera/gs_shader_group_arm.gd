@@ -57,19 +57,23 @@ func _ready() -> void:
 	holder.add_child(gi)
 	add_child(holder)
 	_left = maxi(1, frames)
+	GSLoadProgress.report(GSLoadProgress.SHADERS, 0, _left)
 	RenderingServer.frame_post_draw.connect(_on_drawn)
 
 
 func _exit_tree() -> void:
 	if RenderingServer.frame_post_draw.is_connected(_on_drawn):
 		RenderingServer.frame_post_draw.disconnect(_on_drawn)
+		GSLoadProgress.finish(GSLoadProgress.SHADERS)
 
 
 func _on_drawn() -> void:
 	_left -= 1
 	if _left > 0:
+		GSLoadProgress.report(GSLoadProgress.SHADERS, maxi(1, frames) - _left, maxi(1, frames))
 		return
 	RenderingServer.frame_post_draw.disconnect(_on_drawn)
+	GSLoadProgress.finish(GSLoadProgress.SHADERS)
 	armed.emit()
 	queue_free()
 

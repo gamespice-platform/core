@@ -6,6 +6,11 @@ extends "res://addons/gs_core/loading/gs_load_gate_state.gd"
 ## [method of] finds it by [constant META]; also registered as [constant SERVICE].
 
 const CHANNEL := "gs.load_gate"
+## Least time between two progress re-emits driven by [GSLoadProgress], so a producer reporting every item does not rebuild the cover's line every frame.
+const PROGRESS_EMIT_MSEC := 50
+
+var _progress_serial := -1
+var _progress_emit_msec := 0
 
 
 func _init() -> void:
@@ -222,11 +227,15 @@ func set_progress(fraction: float, text: String = "") -> void:
 	_emit_progress()
 
 
-## What the cover says now: the progress text, else the newest hold's, else
+## What the cover says now: the progress text, else (not open) the newest [GSLoadProgress] stage's line, else the newest hold's, else
 ## [member default_text].
 func status_text() -> String:
 	if _progress_text != "":
 		return _progress_text
+	if _state != State.OPEN:
+		var staged := GSLoadProgress.text()
+		if staged != "":
+			return staged
 	for i in range(_order.size() - 1, -1, -1):
 		var r: StringName = _order[i]
 		var t := ""
@@ -239,8 +248,35 @@ func status_text() -> String:
 	return default_text
 
 
+## The fraction a cover shows: the one [method set_progress] gave, else (closed or warming) the newest [GSLoadProgress] stage's, else -1.
 func progress() -> float:
-	return _fraction
+	if _fraction >= 0.0 or _state == State.OPEN:
+		return _fraction
+	return GSLoadProgress.fraction()
+
+
+## Reports [param done] of [param total] for [param stage] to [GSLoadProgress]: the busy bar and a closed gate's cover show it.
+## No gate instance needed (static); a [param total] of 0 ends the stage. See [GSLoadProgress] for the stock stages.
+static func report(stage: StringName, done: int, total: int) -> void:
+	GSLoadProgress.report(stage, done, total)
+
+
+## Ends [param stage] ([method GSLoadProgress.finish]).
+static func report_done(stage: StringName) -> void:
+	GSLoadProgress.finish(stage)
+
+
+## Re-emits progress when [GSLoadProgress] moved and no [method set_progress] line overrides it, at most every [constant PROGRESS_EMIT_MSEC].
+func _follow_progress() -> void:
+	var serial := GSLoadProgress.serial()
+	if serial == _progress_serial or _progress_text != "":
+		return
+	var now := Time.get_ticks_msec()
+	if now - _progress_emit_msec < PROGRESS_EMIT_MSEC:
+		return
+	_progress_serial = serial
+	_progress_emit_msec = now
+	_emit_progress()
 
 
 ## Materials and meshes to draw once under the cover besides what is in the tree when it
@@ -362,6 +398,8 @@ func _close() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _state != State.OPEN:
+		_follow_progress()
 	match _state:
 		State.CLOSED:
 			_poll_requires()
@@ -678,9 +716,9 @@ func _emit_progress() -> void:
 	var text := status_text()
 	if is_instance_valid(cover) and _cover_made:
 		cover.call(&"set_status", text)
-		cover.call(&"set_progress", _fraction)
+		cover.call(&"set_progress", progress())
 	_last_text = text
-	progress_changed.emit(_fraction, text)
+	progress_changed.emit(progress(), text)
 
 
 
@@ -706,7 +744,7 @@ func _show_own_cover() -> void:
 	if cover != null:
 		cover.call(&"show_cover")
 		cover.call(&"set_status", status_text())
-		cover.call(&"set_progress", _fraction)
+		cover.call(&"set_progress", progress())
 
 
 func _hide_own_cover() -> void:
@@ -737,7 +775,7 @@ func describe() -> Dictionary:
 			frozen += 1
 	return {
 		"state": State.keys()[_state], "hosted": is_hosted(), "reasons": _reason_strings(),
-		"text": status_text(), "fraction": _fraction, "frozen": frozen, "watched": _frozen.size(),
+		"text": status_text(), "fraction": progress(), "frozen": frozen, "watched": _frozen.size(),
 		"warm_extra": _warm_extra.size(), "closed_for_ms": Time.get_ticks_msec() - _closed_msec,
 		"cover": is_cover_showing(), "settling": _settling, "input_held": _input_held.size(),
 	}

@@ -330,6 +330,8 @@ func start() -> void:
 	var first := maxi(first_batch, 1)
 	_cap = first if batch_size <= 0 else mini(first, batch_size)
 	_draw_usec = Time.get_ticks_usec()
+	if not _items.is_empty():
+		GSLoadProgress.report(GSLoadProgress.MATERIALS, 0, _items.size())
 	_place_batch()
 	GSLog.debug(CHANNEL, "warming %d materials and meshes" % _items.size(), {"items": _items.size(), "batch": batch_size, "budget_msec": budget_msec})
 
@@ -350,6 +352,8 @@ func _follow() -> void:
 ## Stops without drawing the rest and without the "freed with items never drawn" warning: the caller chose it.
 ## [signal finished] does not fire.
 func cancel() -> void:
+	if _started and not _done:
+		GSLoadProgress.finish(GSLoadProgress.MATERIALS)
 	_done = true
 	if RenderingServer.frame_post_draw.is_connected(_on_drawn):
 		RenderingServer.frame_post_draw.disconnect(_on_drawn)
@@ -547,6 +551,7 @@ func _on_drawn() -> void:
 		_finish()
 		return
 	_drawn = 0
+	GSLoadProgress.report(GSLoadProgress.MATERIALS, _next, _items.size())
 	for child in get_children():
 		child.queue_free()
 	if budget_msec > 0.0:
@@ -583,6 +588,7 @@ func _finish() -> void:
 	if _done:
 		return
 	_done = true
+	GSLoadProgress.finish(GSLoadProgress.MATERIALS)
 	if RenderingServer.frame_post_draw.is_connected(_on_drawn):
 		RenderingServer.frame_post_draw.disconnect(_on_drawn)
 	# A renderer that drew and then stopped (a hidden tab) leaves items to compile in play; headless never drew.
@@ -596,6 +602,8 @@ func _exit_tree() -> void:
 	if RenderingServer.frame_post_draw.is_connected(_on_drawn):
 		RenderingServer.frame_post_draw.disconnect(_on_drawn)
 	# Freed before its last round went up (its camera went away): those items compile on first use instead.
+	if _started and not _done:
+		GSLoadProgress.finish(GSLoadProgress.MATERIALS)
 	if _started and not _done and left() > 0:
 		GSLog.warn(CHANNEL, "warm-up freed with %d of %d items never drawn; they will compile on first use" % [left(), _items.size()], describe())
 

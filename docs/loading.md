@@ -49,6 +49,21 @@ The cover is subclass-or-assign: assign `gate.cover` (any node with `show_cover(
 
 `GSBusyIndicator` (layer 125, above the cover) is a bottom-right panel with a progress bar, a line of status, a second line of detail ("12 MB of 340 MB, part 3 of 30") and the warning "Still loading, the game may stutter." The gate adds one (`busy_indicator`, on by default; reused when one is registered as `gs_busy_indicator`) and it follows the gate. `gate.watch_content()` (or `indicator.watch_service(name)`, `bind_cloud(client)`) also follows a content client by its signals (`job_progress_changed`, `progress_changed`, `phase_changed`, `failed`), so a download during live play, when a shell skips its cover, still shows a bar. When the last source ends it stays until `steady_frames` (30) frames in a row take under `steady_msec` (80), at most `max_tail_sec` (45), which covers shader compiles and world builds after the gate opens. Other work can show it with `begin(reason, text, fraction, detail)` / `update` / `end`. A quota failure (`GSError.CODE_QUOTA`) stays up with its message and a "Clear downloaded content" button that calls the store's `clear_unpinned()`; any other failure shows its message. A hosted gate's progress is left to the host's cover. `margin_right` and `margin_bottom` (16 px) place it, so a game with a bottom-right HUD raises it clear. `GSBusyIndicator.capture_suppressed` (static) keeps the panel hidden for a screenshot: a software-rendered run never reaches the steady frames, so `GSShotGate.wait_lifted` sets it (argument `hide_busy`, default true).
 
+### Real progress: GSLoadProgress
+
+The work behind the cover reports how far it got, so the bar is a real fraction instead of a spinner. `GSLoadGate.report(stage, done, total)` (static, the same as `GSLoadProgress.report`) stores three ints per stage, cheap enough for a per-item loop; `report_done(stage)` or a `total` of 0 ends it, and a stage not reported for `STALE_MSEC` (15 s) stops counting. The newest active stage wins.
+
+| Stage | Reported by | Line |
+| --- | --- | --- |
+| `materials` | `GSRenderWarmup` (items drawn of queued) | Compiling materials |
+| `shaders` | `GSShaderGroupArm`, gs-game's `GSGameShaderWarm` | Preparing shaders |
+| `weapons` | zee-gs-weapons' view warm-up | Preparing weapons |
+| `download` | gs-cloud's job (bytes) | Downloading content |
+| `map` | a `GSFrameSlice` made with that stage (`step(done, total)`) | Building the map |
+| `content` | gs-cloud's slice loader (scripts and scenes) | Loading content |
+
+A closed gate with no `set_progress` of its own shows the newest stage's fraction and line on its cover (and re-emits `progress_changed`, at most every `PROGRESS_EMIT_MSEC`, for a host's cover); an open gate shows none. `GSBusyIndicator` mirrors it as the `progress` source with a "12 of 40" detail, leaving `download` to a bound content client. A game names its own stage with `GSLoadProgress.set_label(stage, text)`; no game code is needed for the stock ones.
+
 ## Older shells
 
 A shell built before the gate looks only at the game root: `signal ready_to_show`, `is_ready_to_show()`, `warm_up_items()`. The gate adds `ready_to_show` to its parent as a user signal (unless the root declares its own, which it then leaves alone) and emits it when it opens, so such a shell still covers until then. It cannot add methods, so a root that wants an older shell to warm its extra items keeps a `warm_up_items()` that returns `gate.warm_items()`.

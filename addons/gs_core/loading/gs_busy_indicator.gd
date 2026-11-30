@@ -12,6 +12,8 @@ const LAYER := 125
 const GATE_SOURCE := &"gate"
 const DOWNLOAD_SOURCE := &"download"
 const CONTENT_SOURCE := &"content"
+## The source that follows [GSLoadProgress] (materials, shaders, weapons, map, a download with no bound client).
+const PROGRESS_SOURCE := &"progress"
 ## [enum GSCloudClient.Phase] values that mean work is going on: manifest through mounting.
 const CLOUD_PHASE_FIRST := 1
 const CLOUD_PHASE_LAST := 6
@@ -53,6 +55,7 @@ var _gate: Node = null
 var _cloud: Object = null
 var _service_wanted: StringName = &""
 var _poll_msec := 0
+var _progress_serial := -1
 var _tail := false
 var _tail_start := 0
 var _steady := 0
@@ -275,6 +278,7 @@ func _process(_delta: float) -> void:
 		_poll_msec = now
 		_try_service()
 	_follow_gate()
+	_follow_progress()
 	if _tail:
 		var frame := now - _last_msec
 		_steady = _steady + 1 if frame <= steady_msec else 0
@@ -303,6 +307,22 @@ func _follow_gate() -> void:
 		var text: String = _gate.call(&"status_text")
 		if not _sources.has(GATE_SOURCE) or f != float(cur["fraction"]) or text != cur["text"]:
 			begin(GATE_SOURCE, text, f)
+
+
+## Mirrors the newest [GSLoadProgress] stage as [constant PROGRESS_SOURCE] with a "12 of 40" detail; the line is rebuilt only when the
+## serial moved. A [constant GSLoadProgress.DOWNLOAD] stage is left to a bound content client, which already shows bytes and parts.
+func _follow_progress() -> void:
+	var stage := GSLoadProgress.stage()
+	if stage == &"" or (stage == GSLoadProgress.DOWNLOAD and _cloud != null):
+		if _sources.has(PROGRESS_SOURCE):
+			end(PROGRESS_SOURCE)
+		_progress_serial = -1
+		return
+	var serial := GSLoadProgress.serial()
+	if serial == _progress_serial and _sources.has(PROGRESS_SOURCE):
+		return
+	_progress_serial = serial
+	begin(PROGRESS_SOURCE, GSLoadProgress.text(), GSLoadProgress.fraction(), GSLoadProgress.detail())
 
 
 func _top() -> Dictionary:
