@@ -1,8 +1,9 @@
 extends Node
 
-## Exercises [GSLoadBudget]: launch options in both spellings, and the warm budget's unlimited zero, clamp and fallback.
+## Exercises [GSLoadBudget]: launch options in both spellings, and the warm budget's unlimited zero, clamp and fallback;
+## and [GSThreadedReads]: asked only where reads are threaded, taken read or loaded inline, dropped.
 
-const CHECKS := 11
+const CHECKS := 19
 
 var _passed := 0
 var _failed := 0
@@ -23,8 +24,28 @@ func _ready() -> void:
 	_check(is_equal_approx(GSLoadBudget.budget_from("-3", 8.0), 0.0), "a negative budget clamps to 0")
 	_check(is_equal_approx(GSLoadBudget.budget_from("2.5", 8.0), 2.5), "a fractional budget is kept")
 	_check(GSLoadBudget.loader_threads_usable() == GSPlatform.has_threads(), "threaded reads follow the platform off the web")
+	_threaded_reads()
 	print("load budget: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 or _passed != CHECKS else 0)
+
+
+func _threaded_reads() -> void:
+	var scene := "res://examples/bounded_buffer_selftest.tscn"
+	var other := "res://examples/admin_identity_selftest.tscn"
+	var want := 1 if GSLoadBudget.loader_threads_usable() else 0
+	var reads := GSThreadedReads.new()
+	var started := reads.request(PackedStringArray([scene, "res://examples/missing.tscn", ""]), "PackedScene")
+	_check(started == want, "reads: only an existing path is asked, and only where reads are threaded")
+	_check(reads.pending() == want and reads.asked(scene) == (want == 1), "reads: the asked path is pending")
+	var res := reads.take(scene)
+	_check(res is PackedScene, "reads: take gives the scene")
+	_check(reads.pending() == 0 and not reads.reading(scene), "reads: a taken path is no longer pending")
+	_check(reads.request(PackedStringArray([scene]), "PackedScene") == 0, "reads: a path still held is cached, not asked again")
+	_check(reads.take("res://examples/missing.tscn") == null, "reads: a missing file is null")
+	_check(reads.request(PackedStringArray([other]), "", false) == 0, "reads: threaded off asks nothing")
+	var _n := reads.request(PackedStringArray([other]))
+	reads.drop()
+	_check(reads.pending() == 0 and reads.take(other) is PackedScene, "reads: drop ends every request; take then loads inline")
 
 
 func _check(ok: bool, what: String) -> void:

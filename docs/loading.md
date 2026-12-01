@@ -64,6 +64,10 @@ The work behind the cover reports how far it got, so the bar is a real fraction 
 
 A closed gate with no `set_progress` of its own shows the newest stage's fraction and line on its cover (and re-emits `progress_changed`, at most every `PROGRESS_EMIT_MSEC`, for a host's cover); an open gate shows none. `GSBusyIndicator` mirrors it as the `progress` source with a "12 of 40" detail, leaving `download` to a bound content client. A game names its own stage with `GSLoadProgress.set_label(stage, text)`; no game code is needed for the stock ones.
 
+### Reading early: GSThreadedReads
+
+A warm-up that loads a scene per item reads each file on the main thread, one long frame at a time under the cover. `GSThreadedReads.request(paths, type_hint)` asks the loader's worker threads for them before the map loads; the warm-up then waits a frame while `reading(path)` and calls `take(path)`, which also loads inline for a path never asked. Where `GSLoadBudget.loader_threads_usable()` is false (no threads, the web engine) nothing is asked and `take` is a plain `load()`. Pass `threaded = false` from the game's own switch to keep the old inline path. `drop()` ends what the warm-up skipped, so the loader holds nothing.
+
 ## Older shells
 
 A shell built before the gate looks only at the game root: `signal ready_to_show`, `is_ready_to_show()`, `warm_up_items()`. The gate adds `ready_to_show` to its parent as a user signal (unless the root declares its own, which it then leaves alone) and emits it when it opens, so such a shell still covers until then. It cannot add methods, so a root that wants an older shell to warm its extra items keeps a `warm_up_items()` that returns `gate.warm_items()`.
