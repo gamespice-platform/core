@@ -215,16 +215,8 @@ static func clear_length(
 	if length < 0.0001 or space == null:
 		return length
 
-	var sphere := SphereShape3D.new()
-	sphere.radius = maxf(p_radius, 0.01)
-
-	var params := PhysicsShapeQueryParameters3D.new()
-	params.shape = sphere
-	params.transform = Transform3D(Basis.IDENTITY, from)
+	var params := _sphere_query(p_radius, from, mask, exclude)
 	params.motion = offset
-	params.collision_mask = mask
-	params.exclude = exclude
-	params.collide_with_areas = false
 
 	var cast := space.cast_motion(params)
 	var safe := length
@@ -255,15 +247,8 @@ static func is_inside(
 	if space == null:
 		return false
 
-	var sphere := SphereShape3D.new()
-	sphere.radius = maxf(p_radius, 0.01)
-
-	var params := PhysicsShapeQueryParameters3D.new()
-	params.shape = sphere
-	params.transform = Transform3D(Basis.IDENTITY, point)
-	params.collision_mask = mask
-	params.exclude = exclude
-	params.collide_with_areas = false
+	var params := _sphere_query(p_radius, point, mask, exclude)
+	params.motion = Vector3.ZERO
 
 	return not space.intersect_shape(params, 1).is_empty()
 
@@ -292,3 +277,23 @@ func describe_lines() -> PackedStringArray:
 			_distance, _last_wanted, _last_hard, radius, _excluded.size(),
 		]
 	])
+
+
+## The one sphere query every probe shares: queries run on the main thread one at a time, so the
+## shape and parameter objects are reused instead of allocated per call.
+static var _query_sphere: SphereShape3D = null
+static var _query_params: PhysicsShapeQueryParameters3D = null
+
+
+static func _sphere_query(p_radius: float, at: Vector3, mask: int, exclude: Array[RID]) -> PhysicsShapeQueryParameters3D:
+	if _query_params == null:
+		_query_sphere = SphereShape3D.new()
+		_query_params = PhysicsShapeQueryParameters3D.new()
+		_query_params.shape = _query_sphere
+		_query_params.collide_with_areas = false
+
+	_query_sphere.radius = maxf(p_radius, 0.01)
+	_query_params.transform = Transform3D(Basis.IDENTITY, at)
+	_query_params.collision_mask = mask
+	_query_params.exclude = exclude
+	return _query_params
