@@ -3,9 +3,10 @@ extends Node3D
 
 ## Draws every material a scene will need once, out of sight, so shaders compile under a cover (the
 ## Compatibility renderer compiles synchronously on first draw). Items sit on a tiny instance past the near plane.
-## Variants it cannot reach (skinned, later lights) still stall. Use: [code]add_items(collect(level))[/code], [code]start()[/code], await [signal finished].
+## Variants it cannot reach (skinned) still stall; lights that appear in play are reached with [member light_passes]. Use: [code]add_items(collect(level))[/code], [code]start()[/code], await [signal finished].
 
 const CHANNEL := "gs.render_warmup"
+const _Keys := preload("gs_render_warmup_keys.gd")
 
 ## Emitted once the items have been drawn for [member frames] frames and removed.
 signal finished(count: int)
@@ -63,6 +64,20 @@ signal finished(count: int)
 ## Off leaves them under the dark camera until [member timeout_sec].
 @export var offstage_when_3d_off: bool = true
 
+## Light kinds the queue is drawn again under after the plain pass, a tiny dim light of that kind on the items: a lit program is specialised by
+## whether an omni or spot light reaches it, so a muzzle flash first lit in play compiled every material it touched (ZZ web: 28 programs, 2.5 s).
+## Omni and Spot together add a pass under one of each; Shadowed adds a shadow-casting pass per kind. 0: plain only.
+@export_flags("Omni", "Spot", "Shadowed") var light_passes: int = 0
+
+## [member light_passes] bits.
+const LIGHT_OMNI := 1
+const LIGHT_SPOT := 2
+const LIGHT_SHADOW := 4
+## Reach of a light pass's light, in metres: the items and nothing else of the world.
+const LIGHT_RANGE := 0.05
+## Energy of a light pass's light: lit (a light of 0 may be culled), never seen.
+const LIGHT_ENERGY := 0.01
+
 ## Default [member first_batch].
 const FIRST_BATCH := 1
 ## Default [member growth].
@@ -107,6 +122,9 @@ var _offset := 0.06  # metres past the camera
 var _own_stage: SubViewport = null  # the stage start() made because the viewport's 3D was off
 var _own_stage_cam: Camera3D = null
 var _own_stage_src: Camera3D = null  # the camera whose pose it copies
+var _passes: Array[int] = []  # light passes after the plain one, as light_pass_list
+var _pass := 0  # light passes begun
+var _pass_lights: Array[Light3D] = []  # the current pass's lights, kept while its rounds are cleared
 
 ## A mesh with more surfaces than this is drawn as one triangle per distinct material and
 ## vertex format, not as itself: a converted map is thousands of meshes, so drawing each
@@ -176,145 +194,14 @@ func add_items(items: Array) -> void:
 			_items.append(item)
 
 
-## What decides the pipeline [param item] compiles. A [BaseMaterial3D]: its class, int and bool properties and which textures it has. A [ShaderMaterial]: its shader. A [Mesh]: each surface's primitive, vertex format and material key.
-## "" for anything else: never merged. [param cache] holds material keys by instance id across calls.
+## What decides the pipeline [param item] compiles: gs_render_warmup_keys.gd.
 static func item_key(item: Variant, cache: Dictionary = {}) -> String:
-	if item is BaseMaterial3D:
-		return _material_key(item as BaseMaterial3D, cache)
-	if item is ShaderMaterial:
-		var sm := item as ShaderMaterial
-		if sm.shader == null:
-			return ""
-		var next := ""
-		if sm.next_pass != null:
-			next = item_key(sm.next_pass, cache)
-			if next == "":
-				return ""
-		return "shader:%d;next=%s" % [sm.shader.get_instance_id(), next]
-	if item is Mesh:
-		var mesh := item as Mesh
-		var parts := PackedStringArray([mesh.get_class(), "shapes%d" % (mesh as ArrayMesh).get_blend_shape_count() if mesh is ArrayMesh else 0])
-		for i in mesh.get_surface_count():
-			var mat := mesh.surface_get_material(i)
-			var mat_key := "default" if mat == null else item_key(mat, cache)
-			if mat_key == "":
-				return ""
-			parts.append("%s/%s" % [_surface_layout(mesh, i), mat_key])
-		return "mesh:" + "#".join(parts)
-	if item is MultiMesh:
-		# Instanced draws are their own shader variant; the instance data format is part of the vertex format.
-		var mm := item as MultiMesh
-		if mm.mesh == null:
-			return ""
-		var inner := item_key(mm.mesh, cache)
-		if inner == "":
-			return ""
-		return "multimesh:%d/%d/%d;%s" % [mm.transform_format, int(mm.use_colors), int(mm.use_custom_data), inner]
-	return ""
+	return _Keys.item_key(item, cache)
 
 
-## The vertex layout and primitive of one surface: an [ArrayMesh]'s own format and primitive; any other mesh (a
-## [PrimitiveMesh]) by which vertex arrays it fills, its class fixing the primitive.
-static func _surface_layout(mesh: Mesh, surface: int) -> String:
-	if mesh is ArrayMesh:
-		var am := mesh as ArrayMesh
-		return "%d/%d" % [am.surface_get_primitive_type(surface), am.surface_get_format(surface)]
-	var arrays := mesh.surface_get_arrays(surface)
-	var filled := ""
-	for i in arrays.size():
-		filled += "1" if arrays[i] != null and arrays[i].size() > 0 else "0"
-	return "arrays" + filled
-
-
-## Per material class, the names of every stored int and bool property, and of every stored object property
-## (next_pass aside), that decide a pipeline: read once per class, not once per material (47k materials on a big map took 23 s).
-static var _key_props := {}
-
-
-static func _key_props_of(mat: BaseMaterial3D, cls: String) -> Array:
-	if _key_props.has(cls):
-		return _key_props[cls]
-	var plain := PackedStringArray()
-	var objs := PackedStringArray()
-	for prop: Dictionary in mat.get_property_list():
-		if not int(prop["usage"]) & PROPERTY_USAGE_STORAGE:
-			continue
-		match int(prop["type"]):
-			TYPE_BOOL, TYPE_INT:
-				plain.append(prop["name"])
-			TYPE_OBJECT:
-				if prop["name"] != "next_pass":
-					objs.append(prop["name"])
-	# StringName, not String: Object.get converts a String to a StringName on every call (a third of the cost of a key).
-	var plain_names: Array[StringName] = []
-	var obj_names: Array[StringName] = []
-	for n in plain:
-		plain_names.append(StringName(n))
-	for n in objs:
-		obj_names.append(StringName(n))
-	_key_props[cls] = [plain_names, obj_names]
-	return _key_props[cls]
-
-
-static func _material_key(mat: BaseMaterial3D, cache: Dictionary) -> String:
-	var id := mat.get_instance_id()
-	if cache.has(id):
-		return cache[id]
-	var cls := mat.get_class()
-	var names: Array = _key_props_of(mat, cls)
-	var plain: Array[StringName] = names[0]
-	var objs: Array[StringName] = names[1]
-	var values := PackedInt32Array()
-	values.resize(plain.size() + objs.size())
-	var i := 0
-	for name: StringName in plain:
-		# A stored int/bool property can read back as null (listed by the class, not served): 0, not an error per material.
-		var stored: Variant = mat.get(name)
-		values[i] = 0 if stored == null else int(stored)
-		i += 1
-	for name: StringName in objs:
-		values[i] = 0 if mat.get(name) == null else 1
-		i += 1
-	var key := "mat:" + cls + ";" + values.to_byte_array().hex_encode()
-	var next := mat.next_pass
-	if next != null:
-		var next_key := item_key(next, cache)
-		key += ";next=" + (next_key if next_key != "" else "id%d" % next.get_instance_id())
-	cache[id] = key
-	return key
-
-
-## A relative estimate of what [param item] costs the frame that first draws it (no unit, only the order matters).
-## A particle process material compiles a transform-feedback program, a [ShaderMaterial] a whole shader (longer code,
-## more cost), a [BaseMaterial3D] by the features that grow its shader, a mesh only its vertex format's pipeline.
+## A relative estimate of what [param item] costs the frame that first draws it: gs_render_warmup_keys.gd.
 static func item_cost(item: Variant) -> float:
-	if item is ParticleProcessMaterial:
-		return 40.0
-	if item is ShaderMaterial:
-		var sm := item as ShaderMaterial
-		var cost := 20.0
-		if sm.shader != null:
-			cost += float(sm.shader.code.length()) / 200.0
-			if sm.shader.get_mode() == Shader.MODE_PARTICLES:
-				cost += 20.0
-		if sm.next_pass != null:
-			cost += item_cost(sm.next_pass)
-		return cost
-	if item is BaseMaterial3D:
-		var mat := item as BaseMaterial3D
-		var cost := 4.0
-		for prop: Dictionary in mat.get_property_list():
-			if int(prop["type"]) == TYPE_OBJECT and int(prop["usage"]) & PROPERTY_USAGE_STORAGE \
-					and prop["name"] != "next_pass" and mat.get(prop["name"]) != null:
-				cost += 1.0
-		if mat.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL:
-			cost += 2.0
-		if mat.next_pass != null:
-			cost += item_cost(mat.next_pass)
-		return cost
-	if item is Mesh:
-		return 2.0
-	return 1.0
+	return _Keys.item_cost(item)
 
 
 func item_count() -> int:
@@ -340,6 +227,8 @@ func start() -> void:
 	_start_msec = Time.get_ticks_msec()
 	if dear_first:
 		_order_by_cost()
+	if not _items.is_empty():
+		_passes = light_pass_list(light_passes)
 	var cam := _camera()
 	if offstage_when_3d_off and layer == 0 and cam != null and is_inside_tree() and get_viewport().disable_3d:
 		_stage_self(cam)
@@ -362,7 +251,7 @@ func start() -> void:
 	_cap = first if batch_size <= 0 else mini(first, batch_size)
 	_draw_usec = Time.get_ticks_usec()
 	if not _items.is_empty():
-		GSLoadProgress.report(GSLoadProgress.MATERIALS, 0, _items.size())
+		GSLoadProgress.report(GSLoadProgress.MATERIALS, 0, _total())
 	_place_batch()
 	GSLog.debug(CHANNEL, "warming %d materials and meshes" % _items.size(), {"items": _items.size(), "batch": batch_size, "budget_msec": budget_msec})
 
@@ -686,14 +575,17 @@ func _on_drawn() -> void:
 	_frames_total += 1
 	if _drawn < frames:
 		return
-	if _next >= _items.size():
+	var pass_done := _next >= _items.size()
+	if pass_done and _pass >= _passes.size():
 		_finish()
 		return
 	_drawn = 0
-	GSLoadProgress.report(GSLoadProgress.MATERIALS, _next, _items.size())
 	for child in get_children():
-		if child != _own_stage:
+		if child != _own_stage and not (child is Light3D and _pass_lights.has(child as Light3D)):
 			child.queue_free()
+	if pass_done:
+		_begin_light_pass()
+	GSLoadProgress.report(GSLoadProgress.MATERIALS, _done_count(), _total())
 	if budget_msec > 0.0:
 		_resize()
 	_place_batch()
@@ -748,10 +640,84 @@ func _exit_tree() -> void:
 		GSLog.warn(CHANNEL, "warm-up freed with %d of %d items never drawn; they will compile on first use" % [left(), _items.size()], describe())
 
 
-## Items not put up yet.
+## Items not put up yet, counting the light passes still to come.
 func left() -> int:
-	return _items.size() - _next
+	return _items.size() - _next + _items.size() * (_passes.size() - _pass)
+
+
+## Item draws in all passes: the plain one and each light pass.
+func _total() -> int:
+	return _items.size() * (1 + _passes.size())
+
+
+func _done_count() -> int:
+	return _items.size() * _pass + _next
+
+
+## The light passes [param flags] ([member light_passes]) asks for, in draw order: each entry the
+## [constant LIGHT_OMNI]/[constant LIGHT_SPOT] lights it puts up, with [constant LIGHT_SHADOW] when they cast shadows.
+static func light_pass_list(flags: int) -> Array[int]:
+	var out: Array[int] = []
+	var kinds := flags & (LIGHT_OMNI | LIGHT_SPOT)
+	for kind: int in [LIGHT_OMNI, LIGHT_SPOT]:
+		if kinds & kind:
+			out.append(kind)
+	if kinds == LIGHT_OMNI | LIGHT_SPOT:
+		out.append(kinds)
+	if flags & LIGHT_SHADOW:
+		for kind: int in [LIGHT_OMNI, LIGHT_SPOT]:
+			if kinds & kind:
+				out.append(kind | LIGHT_SHADOW)
+	return out
+
+
+## Light passes begun so far (0 during the plain pass).
+func light_pass() -> int:
+	return _pass
+
+
+## Starts the next light pass: the last pass's lights go, this one's go up, and the queue is drawn from the top.
+## Meshes are proxied again: a proxy is made only for a (material, format) not drawn yet, and every one was.
+func _begin_light_pass() -> void:
+	for light in _pass_lights:
+		if is_instance_valid(light):
+			light.queue_free()
+	_pass_lights.clear()
+	var lights := _passes[_pass]
+	_pass += 1
+	_next = 0
+	_proxied.clear()
+	var shadowed := (lights & LIGHT_SHADOW) != 0
+	for kind: int in [LIGHT_OMNI, LIGHT_SPOT]:
+		if lights & kind:
+			var light := _pass_light(kind, shadowed)
+			add_child(light)
+			_pass_lights.append(light)
+	GSLog.debug(CHANNEL, "drawing the queue again under a light", {"pass": _pass, "of": _passes.size(), "lights": lights})
+
+
+## A light of [param kind] at the near plane facing the items, reaching them and nothing past them.
+func _pass_light(kind: int, shadowed: bool) -> Light3D:
+	var light: Light3D
+	if kind == LIGHT_SPOT:
+		var spot := SpotLight3D.new()
+		spot.spot_range = LIGHT_RANGE
+		spot.spot_angle = 60.0
+		light = spot
+	else:
+		var omni := OmniLight3D.new()
+		omni.omni_range = LIGHT_RANGE
+		light = omni
+	light.name = "WarmLight"
+	light.light_energy = LIGHT_ENERGY
+	light.shadow_enabled = shadowed
+	if layer > 0:
+		light.layers = 1 << (layer - 1)
+		light.light_cull_mask = 1 << (layer - 1)
+	# 1 cm towards the camera from the first item, a little off its axis: the items are lit, and a spot (facing -Z) faces them.
+	light.position = Vector3(2.0 * SIZE, 2.0 * SIZE, 0.01)
+	return light
 
 
 func describe() -> Dictionary:
-	return {"items": _items.size(), "deduped": _skipped, "started": _started, "drawn_frames": _drawn, "done": _done, "rounds": _rounds, "placed": _placed, "left": left(), "budget_msec": budget_msec, "longest_round_ms": snappedf(_longest_usec / 1000.0, 0.1), "longest_round_items": _longest_items, "over_budget_rounds": _over_rounds}
+	return {"items": _items.size(), "deduped": _skipped, "started": _started, "drawn_frames": _drawn, "done": _done, "rounds": _rounds, "placed": _placed, "left": left(), "budget_msec": budget_msec, "longest_round_ms": snappedf(_longest_usec / 1000.0, 0.1), "longest_round_items": _longest_items, "over_budget_rounds": _over_rounds, "light_passes": _passes.size(), "light_pass": _pass}

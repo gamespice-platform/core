@@ -7,6 +7,8 @@ extends RefCounted
 
 ## The launch option naming the warm-ups' per-frame budget in ms.
 const WARM_FRAME_OPTION := "cl_warm_frame_ms"
+## The launch option naming the light passes of the warm-ups ([member GSRenderWarmup.light_passes]).
+const WARM_LIGHTS_OPTION := "cl_warm_lights"
 ## The launch option that turns threaded resource reads back on in the threaded web engine, for a measurement.
 const WEB_LOADER_THREADS_OPTION := "web_loader_threads"
 
@@ -36,6 +38,35 @@ static func value_in(args: PackedStringArray, option: String) -> String:
 ## 0 is unlimited (everything in one frame); unset or not a number gives [param fallback], the stage's own default.
 static func warm_frame_ms(fallback: float) -> float:
 	return budget_from(launch_value(WARM_FRAME_OPTION), fallback)
+
+
+## The warm-ups' light passes from [code]cl_warm_lights[/code] ([method lights_from]); unset gives [param fallback].
+static func warm_lights(fallback: int) -> int:
+	return lights_from(launch_value(WARM_LIGHTS_OPTION), fallback)
+
+
+## [param text] as [member GSRenderWarmup.light_passes] bits: a number (0 is none), or names joined by commas
+## ([code]omni,spot,shadow[/code], [code]none[/code]); empty or unreadable gives [param fallback].
+static func lights_from(text: String, fallback: int) -> int:
+	var t := text.strip_edges().to_lower()
+	if t == "":
+		return fallback
+	if t.is_valid_int():
+		return clampi(t.to_int(), 0, GSRenderWarmup.LIGHT_OMNI | GSRenderWarmup.LIGHT_SPOT | GSRenderWarmup.LIGHT_SHADOW)
+	var bits := 0
+	for word in t.split(",", false):
+		match word.strip_edges():
+			"omni":
+				bits |= GSRenderWarmup.LIGHT_OMNI
+			"spot":
+				bits |= GSRenderWarmup.LIGHT_SPOT
+			"shadow", "shadowed":
+				bits |= GSRenderWarmup.LIGHT_SHADOW
+			"none", "off":
+				pass
+			_:
+				return fallback
+	return bits
 
 
 ## [param text] as a budget in ms: 0 or more, or [param fallback] when empty or not a number.

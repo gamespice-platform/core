@@ -292,6 +292,12 @@ func warm_items() -> Array:
 	return _warm_extra.duplicate()
 
 
+## The light passes a warm-up for this gate draws ([member GSRenderWarmup.light_passes]): [member warm_lights], or the
+## launch option [code]cl_warm_lights[/code]. A host running its own warm-up (the client shell's cover) sets it from this.
+func warm_light_passes() -> int:
+	return GSLoadBudget.warm_lights(warm_lights)
+
+
 ## Everything to warm: [member game_root]'s materials and meshes (when [member warm_game_root])
 ## plus [method warm_items].
 func collect_warm_items() -> Array:
@@ -630,6 +636,7 @@ func _begin_warming() -> void:
 	warm.timeout_sec = warm_timeout_sec
 	# The launch option `cl_warm_frame_ms` (GSLoadBudget) beats the gate's own budget, for every game alike; 0 is one unbudgeted round.
 	warm.budget_msec = GSLoadBudget.warm_frame_ms(warm_budget_msec)
+	warm.light_passes = warm_light_passes()
 	# The camera is often under a frozen body, and a disabled warm-up never times out.
 	warm.process_mode = Node.PROCESS_MODE_ALWAYS
 	warm.add_items(collect_warm_items())

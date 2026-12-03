@@ -3,7 +3,7 @@ extends Node
 ## Exercises [GSLoadBudget]: launch options in both spellings, and the warm budget's unlimited zero, clamp and fallback;
 ## and [GSThreadedReads]: asked only where reads are threaded, taken read or loaded inline, dropped.
 
-const CHECKS := 19
+const CHECKS := 24
 
 var _passed := 0
 var _failed := 0
@@ -23,6 +23,11 @@ func _ready() -> void:
 	_check(is_equal_approx(GSLoadBudget.budget_from("0", 8.0), 0.0), "0 stays 0 (unlimited)")
 	_check(is_equal_approx(GSLoadBudget.budget_from("-3", 8.0), 0.0), "a negative budget clamps to 0")
 	_check(is_equal_approx(GSLoadBudget.budget_from("2.5", 8.0), 2.5), "a fractional budget is kept")
+	_check(GSLoadBudget.lights_from("", 1) == 1, "unset light passes give the fallback")
+	_check(GSLoadBudget.lights_from("omni, Spot", 0) == GSRenderWarmup.LIGHT_OMNI | GSRenderWarmup.LIGHT_SPOT, "light passes by name")
+	_check(GSLoadBudget.lights_from("none", 3) == 0 and GSLoadBudget.lights_from("0", 3) == 0, "none and 0 turn light passes off")
+	_check(GSLoadBudget.lights_from("5", 0) == 5 and GSLoadBudget.lights_from("99", 0) == 7, "light passes as bits, clamped")
+	_check(GSLoadBudget.lights_from("torch", 2) == 2, "an unknown name gives the fallback")
 	_check(GSLoadBudget.loader_threads_usable() == GSPlatform.has_threads(), "threaded reads follow the platform off the web")
 	_threaded_reads()
 	print("load budget: %d passed, %d failed" % [_passed, _failed])

@@ -98,6 +98,11 @@ signal progress_changed(fraction: float, text: String)
 ## a game's every material was a 459 ms frame. 0 draws everything in rounds of the warm-up's batch size.
 @export var warm_budget_msec: float = 40.0
 
+## Light kinds the warm-up draws the items under too ([member GSRenderWarmup.light_passes]): a game whose muzzle
+## flashes are omni lights or whose torches are spots sets them, or the first shot compiles every lit material in play.
+## The launch option [code]cl_warm_lights[/code] ([method GSLoadBudget.warm_lights]) beats it. A host reads [method GSLoadGate.warm_light_passes].
+@export_flags("Omni", "Spot", "Shadowed") var warm_lights: int = 0
+
 ## Seconds a host has, after [signal ready_to_show], to call [method host_finished].
 @export var host_wait_sec: float = 10.0
 
