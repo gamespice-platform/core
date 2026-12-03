@@ -23,6 +23,9 @@ signal finished(count: int)
 ## Milliseconds a round may cost its frame. Above 0, rounds start at [member first_batch] items, stop placing at half the budget, and are then sized from the measured draw cost per item, up to [member batch_size].
 ## An item is priced at the dearer of the last round's mean and the dearest seen lately; a round grows at most [member growth] times the last. One item dearer than the budget still takes its frame.
 @export var budget_msec: float = 0.0
+## A round whose first frame takes this long (ms) is logged with the items it drew, so a trace shows
+## which materials and meshes cost the compile. 0 logs none.
+@export var slow_round_msec: float = 100.0
 
 ## Seconds without a drawn frame after which [signal finished] fires anyway: a headless run or a
 ## hidden window never draws, and a cover waiting on this must not wait for ever.
@@ -110,6 +113,7 @@ var _rounds := 0
 var _cap := 0  # items the next budgeted round places
 var _round_placed := 0
 var _round_usec := 0  # when the current round was placed
+var _round_first := 0  # index of the round's first item
 var _draw_usec := 0  # the last frame_post_draw
 var _first_cost_usec := 0  # placing to first draw of the current round
 var _base_usec := -1  # cheapest frame with nothing new placed: the frame without the warm-up
@@ -321,6 +325,7 @@ func _place_batch() -> int:
 	var t0 := Time.get_ticks_usec()
 	var stop_usec := t0 + int(budget_msec * 500.0)
 	_round_usec = t0
+	_round_first = _next
 	_rounds += 1
 	var i := 0
 	while _next < end:
@@ -558,6 +563,23 @@ func _process(_delta: float) -> void:
 		_finish()
 
 
+## Names the items of the round just drawn (resource path, else class and name) for the slow-round line.
+func _log_slow_round(cost_usec: int) -> void:
+	var names: Array[String] = []
+	for i in range(_round_first, mini(_next, _items.size())):
+		var item: Variant = _items[i]
+		var label := str(item)
+		if item is Resource:
+			var res := item as Resource
+			label = "%s %s" % [res.get_class(), res.resource_path if res.resource_path != "" else res.resource_name]
+			if res is ShaderMaterial and (res as ShaderMaterial).shader != null:
+				label += " shader=" + (res as ShaderMaterial).shader.resource_path
+		names.append(label)
+		if names.size() >= 8:
+			break
+	GSLog.info(CHANNEL, "slow warm-up round %d: %.0f ms for %d items: %s" % [_rounds, cost_usec / 1000.0, _round_placed, " | ".join(names)], {"round": _rounds, "msec": cost_usec / 1000.0})
+
+
 func _on_drawn() -> void:
 	_start_msec = Time.get_ticks_msec()
 	var now := Time.get_ticks_usec()
@@ -568,6 +590,8 @@ func _on_drawn() -> void:
 			_longest_items = _round_placed
 		if budget_msec > 0.0 and _first_cost_usec > int(budget_msec * 1000.0):
 			_over_rounds += 1
+		if slow_round_msec > 0.0 and _first_cost_usec >= int(slow_round_msec * 1000.0):
+			_log_slow_round(_first_cost_usec)
 	elif _base_usec < 0 or now - _draw_usec < _base_usec:
 		_base_usec = now - _draw_usec
 	_draw_usec = now

@@ -98,6 +98,11 @@ signal progress_changed(fraction: float, text: String)
 ## a game's every material was a 459 ms frame. 0 draws everything in rounds of the warm-up's batch size.
 @export var warm_budget_msec: float = 40.0
 
+## Seconds the gs-server-deploy shell's loading cover may spend on this warm-up before it lifts and leaves the rest to play
+## (its own cap is 6; the shell reads this property from the gate or the game's root). 0 waits for all of it; a negative value
+## leaves the shell's cap in force. A game with a heavy first draw on the web sets it so the compile happens behind the cover.
+@export var warm_draw_max_sec: float = -1.0
+
 ## Light kinds the warm-up draws the items under too ([member GSRenderWarmup.light_passes]): a game whose muzzle
 ## flashes are omni lights or whose torches are spots sets them, or the first shot compiles every lit material in play.
 ## The launch option [code]cl_warm_lights[/code] ([method GSLoadBudget.warm_lights]) beats it. A host reads [method GSLoadGate.warm_light_passes].
