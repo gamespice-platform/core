@@ -1,0 +1,54 @@
+extends Node3D
+
+## [method GSRenderWarmup.put_offstage]: the items draw in a hidden stage that shares the world and sees only their
+## layer, so a cover can keep the world's 3D off while they compile; the stage goes with the warm-up.
+
+const CHECKS := 6
+
+var _passed := 0
+var _failed := 0
+
+
+func _ready() -> void:
+	GSLog.set_level(GSLog.Level.ERROR)
+	print("gs-core render warm-up stage self-test")
+	var cam := Camera3D.new()
+	cam.fov = 61.0
+	cam.near = 0.2
+	add_child(cam)
+	cam.make_current()
+	cam.global_position = Vector3(4, 2, -1)
+	# The root is busy adding its children during _ready: a stage can only be added a frame later.
+	await get_tree().process_frame
+	var vp := get_viewport()
+	var warm := GSRenderWarmup.new()
+	warm.timeout_sec = 0.3
+	var stage := warm.put_offstage(vp, 19)
+	_check(stage != null and stage.world_3d == vp.find_world_3d() and stage.get_parent() == vp, "the stage shares the viewport's world")
+	var stage_cam := warm.get_parent() as Camera3D
+	_check(stage_cam != null and stage_cam.cull_mask == 1 << 18 and is_equal_approx(stage_cam.fov, 61.0) and is_equal_approx(stage_cam.near, 0.2) and stage_cam.global_position.is_equal_approx(cam.global_position), "its camera sees only the warm layer, at the game camera's pose and lens")
+	_check(vp.get_camera_3d() == cam, "the game's camera stays the viewport's")
+	warm.add_items([StandardMaterial3D.new(), BoxMesh.new()])
+	warm.start()
+	var layered := warm.get_children().all(func(n: Node) -> bool: return (n as VisualInstance3D).layers == 1 << 18)
+	_check(warm.get_child_count() >= 1 and layered, "its items are on that layer only")
+	var bare := GSRenderWarmup.new()
+	_check(bare.put_offstage(null) == null, "no viewport, no stage")
+	bare.free()
+	await warm.finished
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(not is_instance_valid(stage), "the stage is freed with the warm-up")
+	cam.queue_free()
+	print("%d passed, %d failed" % [_passed, _failed])
+	if _passed + _failed != CHECKS:
+		print("ERROR: %d checks ran, %d expected" % [_passed + _failed, CHECKS])
+	get_tree().quit(0 if _failed == 0 and _passed == CHECKS else 1)
+
+
+func _check(condition: bool, what: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+	print("  %s  %s" % ["ok  " if condition else "FAIL", what])

@@ -53,6 +53,10 @@ signal finished(count: int)
 ## Off (default) places the items in front of the parent [Camera3D], or where this node is.
 @export var follow_camera: bool = false
 
+## Render layer (1 to 20) the items are put on; 0 leaves them on the default layer. [method put_offstage] sets it, so
+## a stage camera that sees only this layer draws the items and nothing else of the world.
+@export_range(0, 20) var layer: int = 0
+
 ## Default [member first_batch].
 const FIRST_BATCH := 1
 ## Default [member growth].
@@ -65,6 +69,8 @@ const MIN_BATCH := 1
 
 ## Side of each instance, in metres. Small enough to be invisible at the near plane.
 const SIZE := 0.0005
+## Pixels of the [method put_offstage] stage: what compiles is per pipeline, not per pixel.
+const STAGE_SIZE := Vector2i(64, 64)
 
 var _items: Array = []
 var _seen := {}
@@ -428,6 +434,8 @@ func _instance_for(item: Variant) -> Node3D:
 		gp.draw_pass_1 = _quad
 		gp.emitting = true
 		gp.visibility_aabb = AABB(Vector3.ONE * -0.01, Vector3.ONE * 0.02)
+		if layer > 0:
+			gp.layers = 1 << (layer - 1)
 		return gp
 	# The instance is made only once there is something to draw: one made and then dropped would
 	# be an orphan node for the life of the process (420 per world build in mg-wipeout).
@@ -457,7 +465,52 @@ func _instance_for(item: Variant) -> Node3D:
 func _new_instance() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if layer > 0:
+		mi.layers = 1 << (layer - 1)
 	return mi
+
+
+## Puts this warm-up (not started yet) on a hidden stage: a [SubViewport] that shares [param viewport]'s world and
+## lights but whose camera, at the pose and lens of [param viewport]'s camera, sees only [param on_layer]. Its items
+## compile there, a budgeted round a frame, while [param viewport] keeps its 3D off ([member Viewport.disable_3d]):
+## a cover lifted off a world drawn behind it for the first time froze the web page 6-7 s in one frame compiling
+## every shader at once (ZZ, hide-n-seek, prop-hunt). The stage goes with the warm-up. Returns the stage, or null
+## (and leaves this alone) when [param viewport] has no 3D camera. Not from a [code]_ready[/code] under
+## [param viewport] itself: it cannot take a child while it is adding its own.
+func put_offstage(viewport: Viewport, on_layer: int = 20) -> SubViewport:
+	var src := viewport.get_camera_3d() if viewport != null else null
+	if src == null or is_inside_tree():
+		return null
+	layer = clampi(on_layer, 1, 20)
+	var stage := SubViewport.new()
+	stage.name = "GSRenderWarmupStage"
+	stage.world_3d = viewport.find_world_3d()
+	stage.size = STAGE_SIZE
+	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# The pipeline variants a viewport picks: the same shadow atlas and anti-aliasing as the one the game draws to.
+	stage.msaa_3d = viewport.msaa_3d
+	stage.screen_space_aa = viewport.screen_space_aa
+	stage.positional_shadow_atlas_size = viewport.positional_shadow_atlas_size
+	stage.positional_shadow_atlas_16_bits = viewport.positional_shadow_atlas_16_bits
+	stage.process_mode = Node.PROCESS_MODE_ALWAYS
+	var cam := Camera3D.new()
+	cam.cull_mask = 1 << (layer - 1)
+	cam.projection = src.projection
+	cam.fov = src.fov
+	cam.size = src.size
+	cam.near = src.near
+	cam.far = src.far
+	cam.keep_aspect = src.keep_aspect
+	cam.environment = src.environment
+	cam.attributes = src.attributes
+	cam.top_level = true
+	stage.add_child(cam)
+	cam.add_child(self)
+	viewport.add_child(stage)
+	cam.global_transform = src.global_transform
+	cam.current = true
+	tree_exited.connect(stage.queue_free, CONNECT_ONE_SHOT)
+	return stage
 
 
 ## One triangle of each surface whose (material, vertex format) has not been drawn yet, in the
