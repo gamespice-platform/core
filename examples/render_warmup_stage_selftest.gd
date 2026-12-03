@@ -3,7 +3,7 @@ extends Node3D
 ## [method GSRenderWarmup.put_offstage]: the items draw in a hidden stage that shares the world and sees only their
 ## layer, so a cover can keep the world's 3D off while they compile; the stage goes with the warm-up.
 
-const CHECKS := 10
+const CHECKS := 13
 
 var _passed := 0
 var _failed := 0
@@ -21,6 +21,11 @@ func _ready() -> void:
 	# The root is busy adding its children during _ready: a stage can only be added a frame later.
 	await get_tree().process_frame
 	var vp := get_viewport()
+	# A scaled viewport (GameSpice FX render scale) picks other scene shader variants: the stage must match it.
+	var was_mode := vp.scaling_3d_mode
+	var was_scale := vp.scaling_3d_scale
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 0.75
 	var warm := GSRenderWarmup.new()
 	warm.timeout_sec = 0.3
 	var stage := warm.put_offstage(vp, 19)
@@ -28,6 +33,9 @@ func _ready() -> void:
 	var stage_cam := warm.get_parent() as Camera3D
 	_check(stage_cam != null and stage_cam.cull_mask == 1 << 18 and is_equal_approx(stage_cam.fov, 61.0) and is_equal_approx(stage_cam.near, 0.2) and stage_cam.global_position.is_equal_approx(cam.global_position), "its camera sees only the warm layer, at the game camera's pose and lens")
 	_check(vp.get_camera_3d() == cam, "the game's camera stays the viewport's")
+	_check(stage != null and stage.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR and is_equal_approx(stage.scaling_3d_scale, 0.75) and stage.use_hdr_2d == vp.use_hdr_2d, "the stage copies the viewport's 3D scaling")
+	vp.scaling_3d_mode = was_mode
+	vp.scaling_3d_scale = was_scale
 	warm.add_items([StandardMaterial3D.new(), BoxMesh.new()])
 	warm.start()
 	var layered := warm.get_children().all(func(n: Node) -> bool: return (n as VisualInstance3D).layers == 1 << 18)
@@ -59,6 +67,7 @@ func _ready() -> void:
 	lit.start()
 	_check(lit.get_node_or_null(^"GSRenderWarmupStage") == null and lit.layer == 0, "3D on: no stage, default layer")
 	lit.cancel()
+	_test_multimesh(cam)
 	cam.queue_free()
 	print("%d passed, %d failed" % [_passed, _failed])
 	if _passed + _failed != CHECKS:
@@ -80,3 +89,26 @@ func _check(condition: bool, what: String) -> void:
 	else:
 		_failed += 1
 	print("  %s  %s" % ["ok  " if condition else "FAIL", what])
+
+
+## A MultiMesh draws instanced, a shader variant of its own: collected from its node, drawn as one instance.
+func _test_multimesh(cam: Camera3D) -> void:
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_colors = true
+	many.mesh = BoxMesh.new()
+	many.instance_count = 64
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = many
+	add_child(mmi)
+	var found := GSRenderWarmup.collect(mmi)
+	_check(found.has(many) and GSRenderWarmup.item_key(many).begins_with("multimesh:") and GSRenderWarmup.item_key(many) != GSRenderWarmup.item_key(many.mesh), "collect takes a MultiMesh, keyed apart from its mesh")
+	var inst := GSRenderWarmup.new()
+	inst.layer = 18
+	cam.add_child(inst)
+	inst.add_items([many])
+	inst.start()
+	var drawn := inst.get_child(0) as MultiMeshInstance3D if inst.get_child_count() > 0 else null
+	_check(drawn != null and drawn.multimesh != many and drawn.multimesh.instance_count == 1 and drawn.multimesh.use_colors and drawn.multimesh.mesh != null and drawn.layers == 1 << 17, "a MultiMesh is drawn as one instance in its own format, on the warm layer")
+	inst.cancel()
+	mmi.queue_free()

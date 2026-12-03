@@ -141,6 +141,10 @@ static func collect(root: Node, into: Array = [], skip_hidden: bool = false) -> 
 		if node is GeometryInstance3D:
 			found.append((node as GeometryInstance3D).material_override)
 			found.append((node as GeometryInstance3D).material_overlay)
+		if node is MultiMeshInstance3D:
+			var mm := (node as MultiMeshInstance3D).multimesh
+			if mm != null and mm.mesh != null:
+				found.append(mm)
 		if node is GPUParticles3D:
 			var gp := node as GPUParticles3D
 			found.append(gp.process_material)
@@ -155,11 +159,12 @@ static func collect(root: Node, into: Array = [], skip_hidden: bool = false) -> 
 	return into
 
 
-## Queues [Material]s, [Mesh]es and [ParticleProcessMaterial]s (anything else is ignored).
+## Queues [Material]s, [Mesh]es, [MultiMesh]es (drawn instanced, one instance) and [ParticleProcessMaterial]s
+## (anything else is ignored).
 ## Call before [method start].
 func add_items(items: Array) -> void:
 	for item: Variant in items:
-		if (item is Material or item is Mesh) and not _seen.has(item):
+		if (item is Material or item is Mesh or (item is MultiMesh and (item as MultiMesh).mesh != null)) and not _seen.has(item):
 			_seen[item] = true
 			if dedupe:
 				var key := item_key(item, _key_cache)
@@ -196,6 +201,15 @@ static func item_key(item: Variant, cache: Dictionary = {}) -> String:
 				return ""
 			parts.append("%s/%s" % [_surface_layout(mesh, i), mat_key])
 		return "mesh:" + "#".join(parts)
+	if item is MultiMesh:
+		# Instanced draws are their own shader variant; the instance data format is part of the vertex format.
+		var mm := item as MultiMesh
+		if mm.mesh == null:
+			return ""
+		var inner := item_key(mm.mesh, cache)
+		if inner == "":
+			return ""
+		return "multimesh:%d/%d/%d;%s" % [mm.transform_format, int(mm.use_colors), int(mm.use_custom_data), inner]
 	return ""
 
 
@@ -450,6 +464,37 @@ func _instance_for(item: Variant) -> Node3D:
 		return gp
 	# The instance is made only once there is something to draw: one made and then dropped would
 	# be an orphan node for the life of the process (420 per world build in mg-wipeout).
+	if item is MultiMesh:
+		var src_mm := item as MultiMesh
+		var inner := src_mm.mesh
+		if inner.get_surface_count() > PROXY_SURFACES:
+			inner = _proxy_for(inner)
+			if inner == null:
+				return null
+		# One instance in the source's instance format: the game's own multimesh may hold thousands.
+		var one := MultiMesh.new()
+		one.transform_format = src_mm.transform_format
+		one.use_colors = src_mm.use_colors
+		one.use_custom_data = src_mm.use_custom_data
+		one.mesh = inner
+		one.instance_count = 1
+		var mk := SIZE / maxf(inner.get_aabb().get_longest_axis_size(), 0.001)
+		var basis := Basis.from_scale(Vector3(mk, mk, mk))
+		var centre := -inner.get_aabb().get_center() * mk
+		if one.transform_format == MultiMesh.TRANSFORM_2D:
+			one.set_instance_transform_2d(0, Transform2D(0.0, Vector2(mk, mk), 0.0, Vector2(centre.x, centre.y)))
+		else:
+			one.set_instance_transform(0, Transform3D(basis, centre))
+		if one.use_colors:
+			one.set_instance_color(0, Color.WHITE)
+		if one.use_custom_data:
+			one.set_instance_custom_data(0, Color(0.0, 0.0, 0.0, 0.0))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = one
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if layer > 0:
+			mmi.layers = 1 << (layer - 1)
+		return mmi
 	if item is Mesh:
 		var mesh := item as Mesh
 		if mesh.get_surface_count() > PROXY_SURFACES:
@@ -529,6 +574,13 @@ func _make_stage(viewport: Viewport, src: Camera3D) -> SubViewport:
 	stage.screen_space_aa = viewport.screen_space_aa
 	stage.positional_shadow_atlas_size = viewport.positional_shadow_atlas_size
 	stage.positional_shadow_atlas_16_bits = viewport.positional_shadow_atlas_16_bits
+	# The Compatibility renderer tonemaps in the scene shader (APPLY_TONEMAPPING) only when the viewport is not
+	# scaled; GameSpice FX scales the game's viewport (render scale, dynamic resolution), so a stage left at 1:1
+	# compiled every material in the other variant and the world recompiled all of them the frame the cover
+	# lifted (27-34 programs, 2.3-3.5 s on the web in ZZ, hide-n-seek and prop-hunt).
+	stage.scaling_3d_mode = viewport.scaling_3d_mode
+	stage.scaling_3d_scale = viewport.scaling_3d_scale
+	stage.use_hdr_2d = viewport.use_hdr_2d
 	stage.process_mode = Node.PROCESS_MODE_ALWAYS
 	var cam := Camera3D.new()
 	cam.cull_mask = 1 << (layer - 1)
