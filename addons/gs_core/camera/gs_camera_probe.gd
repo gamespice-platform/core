@@ -45,6 +45,12 @@ var _last_wanted_point: Vector3 = Vector3.ZERO
 var _last_usec: int = 0
 var _last_hard: float = 0.0
 var _snapped: float = 0.0
+## How long, in seconds, a camera that has not moved (same pivot, same wanted point) reuses the last sweep instead of casting
+## again (one cast plus the look-ahead samples per frame is the probe's whole cost). 0 casts every frame, as before. A still
+## camera has nothing to look ahead to, so the reused answer is the one a fresh sweep gives unless the world moved meanwhile.
+var still_recheck: float = 0.1
+var _still_left := 0.0
+var _hard_valid := false
 var _last_wanted: float = 0.0
 
 
@@ -81,6 +87,7 @@ func last_snap() -> float:
 func reset() -> void:
 	_distance = -1.0
 	_last_usec = 0
+	_hard_valid = false
 
 
 ## Where the camera may be, eased. [param pivot] must itself be clear (a head, a vehicle's
@@ -104,17 +111,25 @@ func resolve(pivot: Vector3, wanted: Vector3, delta: float) -> Vector3:
 
 	var direction := offset / length
 	var mask := collision_mask
-	var hard := clear_length(space, pivot, wanted, radius + skin, mask, _excluded)
 	var cut := _distance < 0.0 or pivot.distance_to(_last_pivot) > cut_distance
+	var hard := _last_hard
 	var target := hard
 	# The slowest steady pull-in, in metres a second, that is inside every predicted limit
 	# by the moment it is predicted for.
 	var pace := 0.0
+	var still := _hard_valid and delta > 0.0 and pivot == _last_pivot and wanted == _last_wanted_point
 
-	if not cut and delta > 0.0 and look_ahead > 0.0:
-		var ahead := _look_ahead_limit(space, pivot, wanted, direction, length, delta, hard)
-		target = ahead.x
-		pace = ahead.y
+	if still and _still_left > 0.0:
+		_still_left -= delta
+	else:
+		_still_left = still_recheck if still else 0.0
+		hard = clear_length(space, pivot, wanted, radius + skin, mask, _excluded)
+		target = hard
+
+		if not cut and delta > 0.0 and look_ahead > 0.0:
+			var ahead := _look_ahead_limit(space, pivot, wanted, direction, length, delta, hard)
+			target = ahead.x
+			pace = ahead.y
 
 	if cut:
 		_distance = target
@@ -137,6 +152,7 @@ func resolve(pivot: Vector3, wanted: Vector3, delta: float) -> Vector3:
 	_last_wanted_point = wanted
 	_last_hard = hard
 	_last_wanted = length
+	_hard_valid = true
 
 	return pivot + direction * _distance
 

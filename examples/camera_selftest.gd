@@ -5,7 +5,7 @@ extends Node3D
 ## else a path that never nears a wall passes for the one reason it could not fail.
 
 const SECTIONS := 13
-const CHECKS := 79
+const CHECKS := 80
 
 const WORLD := 1
 const PEOPLE := 2
@@ -129,12 +129,12 @@ func _test_wall_behind() -> void:
 	var pivot := Vector3(0.0, 1.5, 0.0)
 	var wanted := Vector3(0.0, 1.5, 3.0)
 	var got := probe.resolve(pivot, wanted, 1.0 / 60.0)
-
 	_check(got.z < 1.5 - probe.radius + 0.001, "stops short of the wall (z %.2f)" % got.z)
 	_check(got.z > 1.0, "but not further in than it must (z %.2f)" % got.z)
 	_check(not _inside(got, probe.radius * 0.9), "the camera sphere is clear of the wall")
 	var ray := PhysicsRayQueryParameters3D.create(pivot, wanted, WORLD)
 	_check(not _space().intersect_ray(ray).is_empty(), "armed: the line from the pivot crosses the wall")
+	_check(preload("res://examples/camera_still_check.gd").agrees(get_world_3d(), WORLD, probe, pivot, wanted, 6), "a camera that has not moved gives the same answer as a sweep every frame")
 
 
 func _test_gap_a_ray_slips_through() -> void:
