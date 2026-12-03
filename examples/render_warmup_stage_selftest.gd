@@ -3,7 +3,7 @@ extends Node3D
 ## [method GSRenderWarmup.put_offstage]: the items draw in a hidden stage that shares the world and sees only their
 ## layer, so a cover can keep the world's 3D off while they compile; the stage goes with the warm-up.
 
-const CHECKS := 6
+const CHECKS := 10
 
 var _passed := 0
 var _failed := 0
@@ -39,11 +39,39 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(not is_instance_valid(stage), "the stage is freed with the warm-up")
+	# Started under the game camera while the viewport's 3D is off: it stages itself.
+	vp.disable_3d = true
+	var dark := GSRenderWarmup.new()
+	dark.timeout_sec = 0.3
+	cam.add_child(dark)
+	dark.add_items([StandardMaterial3D.new()])
+	dark.start()
+	var own := dark.get_node_or_null(^"GSRenderWarmupStage") as SubViewport
+	var own_cam := own.get_child(0) as Camera3D if own != null else null
+	_check(own != null and own.world_3d == vp.find_world_3d() and own_cam != null and own_cam.cull_mask == 1 << 19 and dark.layer == 20, "3D off: it draws on a stage of its own, seeing only layer 20")
+	_check(vp.get_camera_3d() == cam, "the game's camera stays the viewport's under a self-staged warm-up")
+	await warm_or_frames(dark)
+	_check(not is_instance_valid(own), "its own stage goes with it")
+	vp.disable_3d = false
+	var lit := GSRenderWarmup.new()
+	cam.add_child(lit)
+	lit.add_items([StandardMaterial3D.new()])
+	lit.start()
+	_check(lit.get_node_or_null(^"GSRenderWarmupStage") == null and lit.layer == 0, "3D on: no stage, default layer")
+	lit.cancel()
 	cam.queue_free()
 	print("%d passed, %d failed" % [_passed, _failed])
 	if _passed + _failed != CHECKS:
 		print("ERROR: %d checks ran, %d expected" % [_passed + _failed, CHECKS])
 	get_tree().quit(0 if _failed == 0 and _passed == CHECKS else 1)
+
+
+## Waits for [param warm] to finish, then two frames for its queue_free.
+func warm_or_frames(warm: GSRenderWarmup) -> void:
+	if is_instance_valid(warm) and warm.is_running():
+		await warm.finished
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _check(condition: bool, what: String) -> void:

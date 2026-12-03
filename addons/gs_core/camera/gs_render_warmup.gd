@@ -57,6 +57,12 @@ signal finished(count: int)
 ## a stage camera that sees only this layer draws the items and nothing else of the world.
 @export_range(0, 20) var layer: int = 0
 
+## Started under a viewport whose 3D is off ([member Viewport.disable_3d], a cover hiding the world), the warm-up
+## puts its items on layer 20 and draws them in a stage of its own that shares the world (as [method put_offstage]):
+## under a camera that draws nothing they would never compile, and land all at once on the first frame the world shows.
+## Off leaves them under the dark camera until [member timeout_sec].
+@export var offstage_when_3d_off: bool = true
+
 ## Default [member first_batch].
 const FIRST_BATCH := 1
 ## Default [member growth].
@@ -98,6 +104,9 @@ var _longest_items := 0  # and the items it held
 var _over_rounds := 0  # rounds whose first frame passed the budget
 var _frames_total := 0  # frames drawn since start
 var _offset := 0.06  # metres past the camera
+var _own_stage: SubViewport = null  # the stage start() made because the viewport's 3D was off
+var _own_stage_cam: Camera3D = null
+var _own_stage_src: Camera3D = null  # the camera whose pose it copies
 
 ## A mesh with more surfaces than this is drawn as one triangle per distinct material and
 ## vertex format, not as itself: a converted map is thousands of meshes, so drawing each
@@ -318,6 +327,8 @@ func start() -> void:
 	if dear_first:
 		_order_by_cost()
 	var cam := _camera()
+	if offstage_when_3d_off and layer == 0 and cam != null and is_inside_tree() and get_viewport().disable_3d:
+		_stage_self(cam)
 	var near := cam.near if cam != null else 0.05
 	_offset = near + 0.01
 	if follow_camera:
@@ -482,6 +493,32 @@ func put_offstage(viewport: Viewport, on_layer: int = 20) -> SubViewport:
 	if src == null or is_inside_tree():
 		return null
 	layer = clampi(on_layer, 1, 20)
+	var stage := _make_stage(viewport, src)
+	var cam := stage.get_child(0) as Camera3D
+	cam.add_child(self)
+	viewport.add_child(stage)
+	cam.global_transform = src.global_transform
+	cam.current = true
+	tree_exited.connect(stage.queue_free, CONNECT_ONE_SHOT)
+	return stage
+
+
+## The stage for a warm-up already in the tree under [param src] while its viewport's 3D is off: a child of
+## this node (so it goes with it, and adding it never touches a viewport busy adding its own children) whose
+## camera follows [param src] each frame.
+func _stage_self(src: Camera3D) -> void:
+	layer = 20
+	_own_stage = _make_stage(get_viewport(), src)
+	_own_stage_cam = _own_stage.get_child(0) as Camera3D
+	_own_stage_src = src
+	add_child(_own_stage)
+	_own_stage_cam.global_transform = src.global_transform
+	_own_stage_cam.current = true
+	GSLog.debug(CHANNEL, "viewport 3D is off: warming on a stage of its own", {"layer": layer})
+
+
+## A [SubViewport] sharing [param viewport]'s world and pipeline settings, with one camera at [param src]'s lens that sees only [member layer].
+func _make_stage(viewport: Viewport, src: Camera3D) -> SubViewport:
 	var stage := SubViewport.new()
 	stage.name = "GSRenderWarmupStage"
 	stage.world_3d = viewport.find_world_3d()
@@ -505,11 +542,6 @@ func put_offstage(viewport: Viewport, on_layer: int = 20) -> SubViewport:
 	cam.attributes = src.attributes
 	cam.top_level = true
 	stage.add_child(cam)
-	cam.add_child(self)
-	viewport.add_child(stage)
-	cam.global_transform = src.global_transform
-	cam.current = true
-	tree_exited.connect(stage.queue_free, CONNECT_ONE_SHOT)
 	return stage
 
 
@@ -576,6 +608,8 @@ static func _first_triangle(arrays: Array) -> Array:
 func _process(_delta: float) -> void:
 	if follow_camera and _started and not _done:
 		_follow()
+	if _own_stage_cam != null and is_instance_valid(_own_stage_src):
+		_own_stage_cam.global_transform = _own_stage_src.global_transform
 	# Never drawn (headless, a hidden window): give up rather than hold a cover up.
 	if _started and not _done and Time.get_ticks_msec() - _start_msec > int(timeout_sec * 1000.0):
 		_finish()
@@ -606,7 +640,8 @@ func _on_drawn() -> void:
 	_drawn = 0
 	GSLoadProgress.report(GSLoadProgress.MATERIALS, _next, _items.size())
 	for child in get_children():
-		child.queue_free()
+		if child != _own_stage:
+			child.queue_free()
 	if budget_msec > 0.0:
 		_resize()
 	_place_batch()
