@@ -46,11 +46,29 @@ static func _surface_layout(mesh: Mesh, surface: int) -> String:
 	if mesh is ArrayMesh:
 		var am := mesh as ArrayMesh
 		return "%d/%d" % [am.surface_get_primitive_type(surface), am.surface_get_format(surface)]
+	# A built-in solid primitive fills the same arrays whatever its size, so its layout is read once per class and
+	# uv2 setting: surface_get_arrays builds the whole mesh, and a map rebuild of fresh boxes paid that per mesh.
+	var cache_key := ""
+	if mesh.get_script() == null and _FIXED_LAYOUT.has(mesh.get_class()):
+		cache_key = "%s/%d/%d" % [mesh.get_class(), int((mesh as PrimitiveMesh).add_uv2), surface]
+		var known: String = _primitive_layouts.get(cache_key, "")
+		if known != "":
+			return known
 	var arrays := mesh.surface_get_arrays(surface)
 	var filled := ""
 	for i in arrays.size():
 		filled += "1" if arrays[i] != null and arrays[i].size() > 0 else "0"
-	return "arrays" + filled
+	var layout := "arrays" + filled
+	if cache_key != "":
+		_primitive_layouts[cache_key] = layout
+	return layout
+
+
+## The [PrimitiveMesh] classes that always fill the same vertex arrays (not [TextMesh], whose empty text fills none).
+const _FIXED_LAYOUT := {"BoxMesh": true, "CapsuleMesh": true, "CylinderMesh": true, "PlaneMesh": true,
+	"QuadMesh": true, "PrismMesh": true, "SphereMesh": true, "TorusMesh": true}
+## Their layouts by class, uv2 setting and surface; see [method _surface_layout].
+static var _primitive_layouts := {}
 
 
 ## Per material class, the names of every stored int and bool property, and of every stored object property

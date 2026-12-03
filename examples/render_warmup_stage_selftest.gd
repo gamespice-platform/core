@@ -3,7 +3,7 @@ extends Node3D
 ## [method GSRenderWarmup.put_offstage]: the items draw in a hidden stage that shares the world and sees only their
 ## layer, so a cover can keep the world's 3D off while they compile; the stage goes with the warm-up.
 
-const CHECKS := 13
+const CHECKS := 14
 
 var _passed := 0
 var _failed := 0
@@ -68,6 +68,7 @@ func _ready() -> void:
 	_check(lit.get_node_or_null(^"GSRenderWarmupStage") == null and lit.layer == 0, "3D on: no stage, default layer")
 	lit.cancel()
 	_test_multimesh(cam)
+	_test_primitive_keys()
 	cam.queue_free()
 	print("%d passed, %d failed" % [_passed, _failed])
 	if _passed + _failed != CHECKS:
@@ -92,6 +93,19 @@ func _check(condition: bool, what: String) -> void:
 
 
 ## A MultiMesh draws instanced, a shader variant of its own: collected from its node, drawn as one instance.
+## A solid primitive's layout is read once per class and uv2 setting: any size keys alike, uv2 and class apart.
+func _test_primitive_keys() -> void:
+	var small := BoxMesh.new()
+	var big := BoxMesh.new()
+	big.size = Vector3(9.0, 0.6, 9.0)
+	var uv2 := BoxMesh.new()
+	uv2.add_uv2 = true
+	var first := GSRenderWarmup.item_key(uv2)
+	_check(GSRenderWarmup.item_key(small) == GSRenderWarmup.item_key(big) and first != GSRenderWarmup.item_key(small)
+		and GSRenderWarmup.item_key(uv2) == first and GSRenderWarmup.item_key(CylinderMesh.new()) != GSRenderWarmup.item_key(small),
+		"primitive meshes key by class and uv2, not size, cached or not")
+
+
 func _test_multimesh(cam: Camera3D) -> void:
 	var many := MultiMesh.new()
 	many.transform_format = MultiMesh.TRANSFORM_3D
