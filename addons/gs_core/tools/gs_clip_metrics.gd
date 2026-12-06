@@ -114,8 +114,13 @@ func pose_sample(t: float, skeleton: Skeleton3D, root: Vector3, grounded: bool) 
 			at = Transform3D(Basis(), skeleton.get_bone_global_pose(leg) * (anchor[1] as Vector3))
 		ankles.append(skeleton.global_transform * at.origin)
 	if not ankles.is_empty():
-		if is_nan(_sole):
-			_sole = _rest_sole(skeleton, root)
+		# The rest sole is read against the skeleton node as it stands now, so a body drawn lowered (a run's
+		# flight drop) reads it low and every foot high. The highest reading is the body undropped: kept as the
+		# reference so far, and [method evaluate] re-bases earlier frames on the final one.
+		var rest := _rest_sole(skeleton, root)
+		_sole = rest if is_nan(_sole) else maxf(_sole, rest)
+		sample["ankles"] = ankles
+		sample["rest_sole"] = rest
 		sample["feet"] = ankles.map(func(a: Vector3) -> Vector3: return a - Vector3(0.0, _sole, 0.0))
 	var rotations: Array = []
 	for i in skeleton.get_bone_count():
@@ -124,10 +129,25 @@ func pose_sample(t: float, skeleton: Skeleton3D, root: Vector3, grounded: bool) 
 	return sample
 
 
+## Gives every pose_sample frame the same sole: the highest rest sole read over the clip (a frame sampled with
+## the body drawn lowered reads it low). Real hover stays: the reference is the rest pose, never the sampled feet.
+func _rebase_feet() -> void:
+	var sole := NAN
+	for frame in _frames:
+		if frame.has("rest_sole"):
+			sole = float(frame["rest_sole"]) if is_nan(sole) else maxf(sole, float(frame["rest_sole"]))
+	if is_nan(sole):
+		return
+	for frame in _frames:
+		if frame.has("ankles"):
+			frame["feet"] = (frame["ankles"] as Array).map(func(a: Vector3) -> Vector3: return a - Vector3(0.0, sole, 0.0))
+
+
 ## Returns rows {check, pass, value, limit, note}.
 func evaluate(limits: Dictionary) -> Array[Dictionary]:
 	var lim := DEFAULTS.duplicate()
 	lim.merge(limits, true)
+	_rebase_feet()
 	return [_slide(lim), _floor(lim), _framing(lim), _pop(lim)]
 
 

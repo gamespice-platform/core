@@ -4,7 +4,7 @@ extends Node
 ## godot --headless --path . res://examples/clip_metrics_selftest.tscn
 
 const SECTIONS := 1
-const CHECKS := 6
+const CHECKS := 8
 
 var _failed := 0
 var _checks := 0
@@ -78,6 +78,32 @@ func _ready() -> void:
 				row = r
 		_check(bool(row["pass"]) == tall_body, "%s body, foot 0.16 m up: floor_contact %s (hover %.2f)" % ["2x" if tall_body else "1x", "passes" if row["pass"] else "fails", float(row["value"])])
 		lifted.queue_free()
+	# A body drawn lowered (the run flight drop moves the skeleton node) on the first frame must not set the floor:
+	# the dropped frame's feet read their real 0.12 m low and the others 0 once the clip is evaluated.
+	var dropped := _build(false)
+	add_child(dropped)
+	var drop_gauge := GSClipMetrics.new()
+	for n in 4:
+		dropped.position.y = -0.12 if n == 0 else 0.0
+		drop_gauge.add(drop_gauge.pose_sample(0.1 * n, dropped, Vector3.ZERO, true))
+	drop_gauge.evaluate({})
+	var worst := 0.0
+	for n in drop_gauge._frames.size():
+		worst = maxf(worst, absf((drop_gauge._frames[n]["feet"][0] as Vector3).y - (-0.12 if n == 0 else 0.0)))
+	_check(worst < 0.001, "first frame mid-drop: the dropped foot reads 0.12 low, the rest 0, none 0.12 high (off by %.3f)" % worst)
+	var hover := _build(false)
+	add_child(hover)
+	hover.set_bone_pose_position(1, Vector3(0, 1.06, 0))
+	var hover_gauge := GSClipMetrics.new()
+	for n in 4:
+		hover_gauge.add(hover_gauge.pose_sample(0.1 * n, hover, Vector3.ZERO, true))
+	var hover_row: Dictionary = {}
+	for r in hover_gauge.evaluate({}):
+		if r["check"] == "floor_contact":
+			hover_row = r
+	_check(not bool(hover_row["pass"]), "a clip hovering 0.16 m from its first frame still fails floor_contact")
+	dropped.queue_free()
+	hover.queue_free()
 	_sections += 1
 	print("clip_metrics_selftest: %d sections, %d checks, %d failed" % [_sections, _checks, _failed])
 	if _sections != SECTIONS or _checks != CHECKS:
