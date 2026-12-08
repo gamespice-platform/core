@@ -6,13 +6,33 @@ This is the base GameSpice addon, MIT licensed and built with Claude Code. It ha
 
 It targets desktop (Windows, macOS, Linux), mobile (Android, iOS) and the web from one codebase. Browser limits are handled in the code, not hidden.
 
-## Install
+## Install / Getting started
 
 1. Copy `addons/gs_core/` into your project.
 2. Enable gs-core in *Project > Project Settings > Plugins*.
 3. Run `godot --headless --path . --import` once so the `GS*` classes register.
 
+```bash
+git clone https://github.com/gamespice-platform/core
+cp -r core/addons/gs_core your-project/addons/
+# then import the project once in the editor so the GS* classes register
+```
+
 The plugin only registers inspector types. Every class is available by its `class_name` whether the plugin is enabled or not. Starting a new game? Begin from [GameSpice Game Template](https://github.com/gamespice-platform/game-template).
+
+## What it does
+
+| Feature | State |
+| --- | --- |
+| Results and errors with stable codes (`GSResult`, `GSError`) | Works |
+| Levelled, channelled logging with rotating files (`GSLog`) | Works |
+| Layered configuration (`GSConfig`, `cfg/addon/<name>/*.yml`) | Works |
+| Platform capability checks (`GSPlatform`) | Works, checked by the `capability_report` example |
+| Reproducible randomness (`GSRandomStream`, `GSRandomTable`) | Works, checked by the `randomness_selftest` example |
+| HTTP client with retries and resumable downloads, usable in a browser (`GSHttp`) | Works |
+| Swappable multiplayer transport, WebSocket or ENet (`GSTransport`) | Works |
+| Sliced long work (`GSScheduler`, `GSJob`) | Works |
+| Load gate and loading cover (`GSLoadGate`) | Works |
 
 ## First steps
 
@@ -100,6 +120,15 @@ Every game in the collection vendors it, since every other addon sits on top of 
 - [Look At Me](https://zeesgames.com/look-at-me)
 
 The whole collection is at [zeesgames.com](https://zeesgames.com).
+
+## Documentation
+
+- [`docs/README.md`](docs/README.md): index of the core docs.
+- [`docs/addon-config.md`](docs/addon-config.md): addon configuration files.
+- [`docs/addon-api.md`](docs/addon-api.md): which addon API a build has.
+- [`docs/transports.md`](docs/transports.md): platform limits and the transports.
+- [`docs/randomness.md`](docs/randomness.md): reproducible randomness.
+- [`docs/engine-traps.md`](docs/engine-traps.md): engine traps core absorbs.
 
 ## Status
 
