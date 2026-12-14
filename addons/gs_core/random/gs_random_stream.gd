@@ -53,12 +53,21 @@ func name() -> StringName:
 
 ## The raw 64-bit value at [param index]. Pure: no state is touched.
 func at(index: int) -> int:
-	return _mix(_key ^ _mix(index + _GAMMA))
+	# _mix twice, written out: a draw was five calls and ten shifts each costing a call (the FC server profile, 1M _mix
+	# and 3.6M _unsigned_shift per run). The masks are _unsigned_shift's, folded: (1 << (64 - bits)) - 1.
+	var z := index + _GAMMA + _GAMMA
+	z = (z ^ ((z >> 30) & 0x3FFFFFFFF)) * _MIX_A
+	z = (z ^ ((z >> 27) & 0x1FFFFFFFFF)) * _MIX_B
+	z = z ^ ((z >> 31) & 0x1FFFFFFFF)
+	z = (_key ^ z) + _GAMMA
+	z = (z ^ ((z >> 30) & 0x3FFFFFFFF)) * _MIX_A
+	z = (z ^ ((z >> 27) & 0x1FFFFFFFFF)) * _MIX_B
+	return z ^ ((z >> 31) & 0x1FFFFFFFF)
 
 
 ## A float in [code][0, 1)[/code] at [param index].
 func unit_at(index: int) -> float:
-	return float(_unsigned_shift(at(index), 64 - _UNIT_BITS)) * _UNIT_SCALE
+	return float((at(index) >> 11) & 0x1FFFFFFFFFFFFF) * _UNIT_SCALE  # 64 - _UNIT_BITS = 11; 2^53 - 1
 
 
 ## An integer in [code][lo, hi][/code] (inclusive) at [param index].
@@ -93,7 +102,7 @@ func next() -> int:
 
 
 func next_unit() -> float:
-	var v := unit_at(_counter)
+	var v := float((at(_counter) >> 11) & 0x1FFFFFFFFFFFFF) * _UNIT_SCALE
 	_counter += 1
 	return v
 
@@ -314,15 +323,16 @@ static func mix4(a: int, b: int, c: int, d: int) -> int:
 ## Top bits because a multiply mixer's low bits are least mixed; 24 because a float32 holds them exactly.
 ## The shift must be zero-filling, or a "unit" goes negative.
 static func unit_from(value: int) -> float:
-	return float(_unsigned_shift(value, 40)) / 16777216.0
+	return float((value >> 40) & 0xFFFFFF) / 16777216.0
 
 
 
+## The reference finaliser, kept readable: [method at] writes it out twice and the selftest holds the two equal.
 static func _mix(x: int) -> int:
 	var z := x + _GAMMA
-	z = (z ^ _unsigned_shift(z, 30)) * _MIX_A
-	z = (z ^ _unsigned_shift(z, 27)) * _MIX_B
-	return z ^ _unsigned_shift(z, 31)
+	z = (z ^ ((z >> 30) & 0x3FFFFFFFF)) * _MIX_A
+	z = (z ^ ((z >> 27) & 0x1FFFFFFFFF)) * _MIX_B
+	return z ^ ((z >> 31) & 0x1FFFFFFFF)
 
 
 ## Logical (zero-filling) right shift.

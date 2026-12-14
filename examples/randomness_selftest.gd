@@ -5,8 +5,8 @@ extends Node
 
 ## CHECKS is the guard the section counter cannot be: a script error aborts a test, not
 ## the run, and a section that already announced itself still counts. A total does fire.
-const SECTIONS := 9
-const CHECKS := 90
+const SECTIONS := 10
+const CHECKS := 94
 
 var _passed := 0
 var _failed := 0
@@ -26,6 +26,7 @@ func _run() -> void:
 	_test_uniformity()
 	_test_independence()
 	_test_indexed_purity()
+	_test_inlined_draws_match_reference()
 	_test_collections()
 	_test_geometry()
 	_test_tables()
@@ -196,6 +197,51 @@ func _test_independence() -> void:
 		"and the same subject is the same stream"
 	)
 
+
+
+## The reference finaliser as it was written before at() was inlined: one call per shift, through _unsigned_shift.
+func _ref_mix(x: int) -> int:
+	var z := x + GSRandomStream._GAMMA
+	z = (z ^ GSRandomStream._unsigned_shift(z, 30)) * GSRandomStream._MIX_A
+	z = (z ^ GSRandomStream._unsigned_shift(z, 27)) * GSRandomStream._MIX_B
+	return z ^ GSRandomStream._unsigned_shift(z, 31)
+
+
+func _test_inlined_draws_match_reference() -> void:
+	_section("The inlined draw is the reference finaliser, bit for bit")
+
+	var indices: Array[int] = [0, 1, -1, 2, 63, 64, 0x7FFFFFFF, -0x80000000, 0x7FFFFFFFFFFFFFFF, -0x7FFFFFFFFFFFFFFF - 1]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1214
+	for i in 3000:
+		indices.append((rng.randi() << 32) | rng.randi())
+	var keys: Array[int] = [0, -1, 1337, GSRandomStream._GAMMA, 0x7FFFFFFFFFFFFFFF]
+	var bad_at := 0
+	var bad_unit := 0
+	var bad_next := 0
+	var bad_from := 0
+	for key: int in keys:
+		var s := GSRandomStream.new(key, &"ref")
+		var k := s._key
+		var walker := s.duplicate_stream()
+		walker.set_counter(0)
+		for idx: int in indices:
+			var want := _ref_mix(k ^ _ref_mix(idx + GSRandomStream._GAMMA))
+			if s.at(idx) != want:
+				bad_at += 1
+			var want_unit := float(GSRandomStream._unsigned_shift(want, 11)) * (1.0 / 9007199254740992.0)
+			if s.unit_at(idx) != want_unit:
+				bad_unit += 1
+			if GSRandomStream.unit_from(want) != float(GSRandomStream._unsigned_shift(want, 40)) / 16777216.0:
+				bad_from += 1
+		for n in 500:
+			var w := _ref_mix(k ^ _ref_mix(n + GSRandomStream._GAMMA))
+			if walker.next_unit() != float(GSRandomStream._unsigned_shift(w, 11)) * (1.0 / 9007199254740992.0):
+				bad_next += 1
+	_check(bad_at == 0, "at() equals the reference over %d indices and %d keys (%d off)" % [indices.size(), keys.size(), bad_at])
+	_check(bad_unit == 0, "unit_at() equals the reference (%d off)" % bad_unit)
+	_check(bad_next == 0, "next_unit() equals the reference walk (%d off)" % bad_next)
+	_check(bad_from == 0 and GSRandomStream._mix(-5) == _ref_mix(-5), "unit_from() and _mix() equal the reference (%d off)" % bad_from)
 
 
 func _test_indexed_purity() -> void:
