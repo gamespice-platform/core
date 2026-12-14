@@ -8,6 +8,15 @@ extends "res://addons/gs_core/net/gs_http_base.gd"
 
 const CHANNEL := "http"
 
+## The [signal HTTPRequest.request_completed] result a stalled request ends with ([member stall_timeout_sec]).
+## Past the engine's [enum HTTPRequest.Result] so it cannot collide with one.
+const RESULT_STALLED := 1000
+
+## Meta key on a pooled [HTTPRequest] naming the request its stall watchdog belongs to.
+const _WATCH_META := &"gs_http_watch"
+
+var _watch_seq: int = 0
+
 
 ## GET, parsing the response as JSON.
 func get_json(path: String, headers: Dictionary = {}) -> GSResult:
@@ -162,7 +171,7 @@ func _attempt(
 			GSError.from_engine(err, "starting request to %s" % _redact(url))
 		)
 	else:
-		var completed: Array = await req.request_completed
+		var completed: Array = await _await_done(req, url)
 		out = _interpret(completed, url, decode_text)
 
 	_in_flight -= 1
@@ -177,6 +186,59 @@ func _attempt_whole(url: String, header_list: PackedStringArray, decode_text: bo
 		return res
 	var r: Dictionary = res.value
 	return _interpret([HTTPRequest.RESULT_SUCCESS, r["status"], r["headers"], r["body"]], url, decode_text)
+
+
+## Awaits [param req]'s [signal HTTPRequest.request_completed], with the stall watchdog running when [member stall_timeout_sec] > 0.
+## The watchdog cancels a request that received no bytes and changed no client state for that long, and completes it as
+## [constant RESULT_STALLED] itself: [method HTTPRequest.cancel_request] emits nothing, so a bare await would hang forever.
+func _await_done(req: HTTPRequest, url: String) -> Array:
+	if stall_timeout_sec <= 0.0 or not is_inside_tree():
+		return await req.request_completed
+	_watch_seq += 1
+	var token: int = _watch_seq
+	req.set_meta(_WATCH_META, token)
+	_watch_stall(req, url, token)
+	var completed: Array = await req.request_completed
+	# Ends the watchdog: it checks the token every tick and the node may serve another request next.
+	if is_instance_valid(req):
+		req.set_meta(_WATCH_META, 0)
+	return completed
+
+
+## The watchdog behind [method _await_done]; returns when the request finishes or is cancelled as stalled.
+func _watch_stall(req: HTTPRequest, url: String, token: int) -> void:
+	var limit_ms: int = int(stall_timeout_sec * 1000.0)
+	var tick: float = clampf(stall_timeout_sec / 8.0, 0.05, 1.0)
+	var last_bytes: int = -1
+	var last_status: int = -1
+	var since_ms: int = Time.get_ticks_msec()
+	while true:
+		# process_always: a paused tree must not pause the watchdog of a request it also paused.
+		await get_tree().create_timer(tick, true, false, true).timeout
+		if not is_instance_valid(req) or int(req.get_meta(_WATCH_META, 0)) != token:
+			return
+		var got: int = req.get_downloaded_bytes()
+		var status: int = req.get_http_client_status()
+		var now: int = Time.get_ticks_msec()
+		if got != last_bytes or status != last_status:
+			last_bytes = got
+			last_status = status
+			since_ms = now
+			continue
+		if now - since_ms < limit_ms:
+			continue
+		req.set_meta(_WATCH_META, 0)
+		GSLog.warn(CHANNEL, "request stalled; cancelled", {
+			"url": _redact(url),
+			"bytes": got,
+			"body_size": req.get_body_size(),
+			"stalled_sec": stall_timeout_sec,
+			"client_status": status,
+			"processing": req.can_process(),
+		})
+		req.cancel_request()
+		req.request_completed.emit(RESULT_STALLED, 0, PackedStringArray(), PackedByteArray())
+		return
 
 
 ## Turns [signal HTTPRequest.request_completed]'s four arguments into a result.
@@ -234,6 +296,10 @@ func _transport_error(result: int, url: String) -> GSError:
 		HTTPRequest.RESULT_TIMEOUT:
 			e.code = GSError.CODE_TIMEOUT
 			e.message = "The request timed out."
+		RESULT_STALLED:
+			e.code = GSError.CODE_TIMEOUT
+			e.message = "The download stalled."
+			e.detail = "no bytes for %s s" % stall_timeout_sec
 		HTTPRequest.RESULT_CANT_CONNECT:
 			e.code = GSError.CODE_NETWORK
 			e.message = "Could not connect."
@@ -321,7 +387,7 @@ func download_to_file(
 			GSError.from_engine(err, "downloading %s" % _redact(url))
 		)
 	else:
-		var completed: Array = await req.request_completed
+		var completed: Array = await _await_done(req, url)
 		var status: int = completed[1]
 		var result: int = completed[0]
 

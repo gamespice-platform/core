@@ -12,14 +12,14 @@ const PORT_LAST := 28330
 const BODY := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\
 abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-const CHECKS := 62
+const CHECKS := 71
 
 ## The scratch directory. Removed at the start of every run and at the end.
 const SCRATCH := "user://http_selftest"
 
 ## Sections entered against sections that ran to their last line, and against this: a runtime error aborts a section silently,
 ## and a section that bailed after a failed guard counts as unfinished on purpose. The CHECKS total is the other half (docs/testing.md).
-const SECTIONS := 12
+const SECTIONS := 13
 
 var _passed := 0
 var _failed := 0
@@ -36,6 +36,7 @@ var _mode := "range"
 var _requests: Array[Dictionary] = []
 
 var _http: GSHttp
+var _stall_reply := PackedByteArray()
 
 
 func _ready() -> void:
@@ -70,6 +71,7 @@ func _run() -> void:
 	await _test_range_not_satisfiable()
 	await _test_retry_after()
 	await _test_max_bytes()
+	await _test_stall()
 	_test_append_file()
 	_test_replace_file()
 	_test_atomic_write()
@@ -253,6 +255,50 @@ func _test_retry_after() -> void:
 			"carries the server's Retry-After", str(res.error.retry_after))
 		_check(res.error.is_retryable(), "and is retryable")
 	_done()
+
+
+## A connection that sends headers and part of the body, then nothing, held open: the Windows FC client sat on one for minutes.
+func _test_stall() -> void:
+	_section("a download that stops sending bytes")
+	_stall_reply = ("HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % BODY.length()).to_utf8_buffer()
+	_stall_reply.append_array(BODY.substr(0, int(BODY.length() / 3.0)).to_utf8_buffer())
+	_http.stall_timeout_sec = 0.6
+	_http.timeout_sec = 30.0
+	_mode = "stall"
+	var dest := _scratch("stalled.bin")
+	var t0 := Time.get_ticks_msec()
+	var res := await _http.download_to_file(_url(), dest)
+	var took := Time.get_ticks_msec() - t0
+	_check(not res.ok, "fails instead of waiting out the 30 s total timeout")
+	_check(took < 5000, "within a few stall windows", "%d ms" % took)
+	if not res.ok:
+		_check(res.error.code == GSError.CODE_TIMEOUT, "as a timeout", res.code())
+		_check(res.error.is_retryable(), "which is retryable")
+	t0 = Time.get_ticks_msec()
+	var got := await _http.get_bytes(_url())
+	_check(not got.ok and got.error.code == GSError.CODE_TIMEOUT, "get_bytes stalls out the same way", got.code() if not got.ok else "ok")
+	_check(Time.get_ticks_msec() - t0 < 5000, "just as quickly", "%d ms" % (Time.get_ticks_msec() - t0))
+	_drop_clients()
+	_mode = "range"
+	res = await _http.download_to_file(_url(), dest)
+	_check(res.ok and _read(dest) == BODY, "a healthy download with the watchdog on still completes", "" if res.ok else res.error.message)
+	_check(_http._in_flight == 0, "and nothing is left counted in flight", str(_http._in_flight))
+	# A pooled node keeps the timeout it was made with unless _acquire re-applies it.
+	_http.timeout_sec = 3.5
+	var req := _http._acquire()
+	_check(req != null and is_equal_approx(req.timeout, 3.5), "a reused pooled request takes the current timeout_sec",
+		str(req.timeout) if req != null else "no node")
+	if req != null:
+		_http._release(req)
+	_http.stall_timeout_sec = 0.0
+	_http.timeout_sec = 20.0
+	_done()
+
+
+func _drop_clients() -> void:
+	for c in _clients:
+		c.disconnect_from_host()
+	_clients.clear()
 
 
 # The filesystem primitive
@@ -474,6 +520,9 @@ func _answer(c: StreamPeerTCP, raw: String) -> void:
 		"416":
 			head = "HTTP/1.1 416 Range Not Satisfiable\r\n"
 			head += "Content-Range: bytes */%d\r\n" % BODY.length()
+		"stall":
+			_answer_stall(c)
+			return
 		"ignore-range":
 			# Answering 200 to a Range request: legal, common, and the case a
 			# naive append turns into a duplicated prefix.
@@ -497,6 +546,11 @@ func _answer(c: StreamPeerTCP, raw: String) -> void:
 
 	c.put_data((head + body).to_utf8_buffer())
 	c.disconnect_from_host()
+
+
+## Promises the whole body, sends a third of it and keeps the socket open. Built once in [method _test_stall], outside the frame.
+func _answer_stall(c: StreamPeerTCP) -> void:
+	c.put_data(_stall_reply)
 
 
 # Scratch files

@@ -26,6 +26,12 @@ const MAX_POOL := 16
 ## Per-attempt timeout in seconds. 0 disables.
 @export_range(0.0, 600.0, 0.5) var timeout_sec: float = 20.0
 
+## Cancel a request that has received no bytes for this many seconds. 0 disables.
+## [member timeout_sec] bounds the whole transfer, so a big file needs a long one and a dead connection then hangs for all of it;
+## this one is reset by every byte, so it can be short (a Windows FC client froze for minutes on a bundle that stopped flowing).
+## A stalled request fails with [constant GSError.CODE_TIMEOUT], which is retryable.
+@export_range(0.0, 600.0, 0.5, "or_greater") var stall_timeout_sec: float = 0.0
+
 @export_group("Retries")
 
 ## Extra attempts after the first. 0 disables retrying.
@@ -205,6 +211,8 @@ func _acquire() -> HTTPRequest:
 		if _busy.has(req):
 			continue
 		if req.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
+			# A caller may have changed timeout_sec since the node was made; a pooled node kept the old one.
+			req.timeout = timeout_sec
 			_busy.append(req)
 			return req
 
