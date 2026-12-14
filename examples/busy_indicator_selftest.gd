@@ -5,8 +5,10 @@ extends Node
 class StubGate:
 	extends Node
 
+	var open := false
+
 	func is_open() -> bool:
-		return false
+		return open
 
 	func progress() -> float:
 		return 0.5
@@ -71,8 +73,36 @@ func _ready() -> void:
 	_check("back when capture suppression ends", ind.is_showing())
 	await GSShotGate.wait_lifted(get_tree(), null, 15.0, 0.25, 1.0, false)
 	_check("hide_busy=false leaves it", not GSBusyIndicator.capture_suppressed)
+	await _live_play_checks()
 	print("%d passed, %d failed" % [_passed, _failed])
-	get_tree().quit(1 if _failed > 0 or _passed < 9 else 0)
+	get_tree().quit(1 if _failed > 0 or _passed < 19 else 0)
+
+
+func _live_play_checks() -> void:
+	var live := GSBusyIndicator.new()
+	add_child(live)
+	var gate := StubGate.new()
+	live.bind_gate(gate)
+	live.begin(GSBusyIndicator.DOWNLOAD_SOURCE, "Downloading content", 0.5, "2.5 MB of 4.3 MB")
+	await get_tree().process_frame
+	_check("before the gate opens a download shows", live.is_showing())
+	gate.open = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("a background download is hidden once play is live", not live.is_showing() and live.is_busy())
+	live.blocks_play = true
+	await get_tree().process_frame
+	_check("a download that blocks play shows", live.is_showing())
+	live.blocks_play = false
+	live.fail("Out of space")
+	await get_tree().process_frame
+	_check("an error shows in play", live.is_showing())
+	live.clear_error()
+	live.end(GSBusyIndicator.DOWNLOAD_SOURCE)
+	await get_tree().process_frame
+	_check("no tail toast after a background download in play", not live.is_showing())
+	gate.free()
+	live.queue_free()
 
 
 func _check(what: String, ok: bool) -> void:

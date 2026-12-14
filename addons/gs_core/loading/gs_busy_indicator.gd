@@ -49,6 +49,9 @@ signal visibility_changed_to(shown: bool)
 ## Called by the error's action button; empty hides the button. A quota error from [method bind_cloud] fills it with clearing unpinned downloads.
 var action_fn: Callable = Callable()
 
+## True while a download or build truly stops play (a host sets it); otherwise, once the bound gate is open, the panel stays hidden in play except for errors.
+var blocks_play := false
+
 var _sources: Dictionary = {}
 var _order: Array[StringName] = []
 var _gate: Node = null
@@ -350,8 +353,15 @@ static func host_cover_up() -> bool:
 	return bool(Engine.get_meta(HOST_COVER_META, false))
 
 
+## True in play (the bound gate is open): background downloads and mounts must not draw over the HUD.
+func _live_quiet() -> bool:
+	if blocks_play or _error != "" or _gate == null or not is_instance_valid(_gate) or not _gate.has_method(&"is_open"):
+		return false
+	return bool(_gate.call(&"is_open"))
+
+
 func _wanted() -> bool:
-	return (is_busy() or _tail or _error != "") and not host_cover_up() and not capture_suppressed
+	return (is_busy() or _tail or _error != "") and not host_cover_up() and not capture_suppressed and not _live_quiet()
 
 
 func _apply() -> void:
