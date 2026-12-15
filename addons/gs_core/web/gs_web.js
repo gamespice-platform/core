@@ -43,6 +43,8 @@
   var PART = '\u0001';
   w.idbPartBytes = 32 * 1024 * 1024;
   w.idbPartedFiles = 0;
+  w.idbReadFailed = 0;       // values get() could not read and loaded as empty (see unreadable below)
+  w.idbReadFailedLast = '';
   var known = {};            // db name -> {path: Date}, or absent when it must be walked
   var txOps = new WeakMap(); // readwrite transaction -> [[path, Date | null, request]]
   var current = null;        // the save whose remote set is being handed to IDBFS
@@ -125,10 +127,17 @@
         fake.readyState = 'done';
         if (fake.onsuccess) { fake.onsuccess({ target: fake }); }
       };
-      var fail = function (event, error) {
-        fake.error = error;
-        fake.readyState = 'done';
-        if (fake.onerror) { fake.onerror(event); }
+      /* A value Chrome can no longer read ("Failed to read large IndexedDB value": its blob file is gone or
+       * damaged, seen after a page reload during a save) used to fail the whole IDBFS load. The engine then
+       * printed "IndexedDB not available", kept user:// in memory only and never saved again, so every later
+       * page load downloaded the whole cache again. The file loads as empty and dated 0 instead, like a head
+       * with missing parts, and the next save overwrites the bad record. */
+      var unreadable = function (event, error) {
+        if (event && event.preventDefault) { event.preventDefault(); }
+        if (event && event.stopPropagation) { event.stopPropagation(); }
+        w.idbReadFailed++;
+        w.idbReadFailedLast = key + ': ' + String((error && (error.message || error.name)) || error);
+        succeed({ timestamp: new Date(0), mode: 33188, contents: new Uint8Array(0) });
       };
       req.onsuccess = function () {
         var head = req.result;
@@ -150,9 +159,9 @@
           }
           succeed({ timestamp: head.timestamp, mode: head.mode, contents: out });
         };
-        all.onerror = function (event) { fail(event, all.error); };
+        all.onerror = function (event) { unreadable(event, all.error); };
       };
-      req.onerror = function (event) { fail(event, req.error); };
+      req.onerror = function (event) { unreadable(event, req.error); };
       return fake;
     };
 

@@ -2,7 +2,8 @@
 // driven the way Emscripten 4's IDBFS.getRemoteSet and reconcile drive it. No browser needed.
 // Checks: the first save walks, later saves are answered from memory with the same set, committed
 // put/delete keep it right, a count() mismatch (another tab) walks again, an abort changes nothing, the saves are
-// numbered, and a file over the per-value limit is stored in parts that get() joins again.
+// numbered, a file over the per-value limit is stored in parts that get() joins again, and a value the
+// browser cannot read loads as an empty file dated 0.
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
@@ -27,6 +28,7 @@ class Tx {
     this.l[t].forEach((f) => f({})); const h = this.fail ? this.onabort : this.oncomplete; if (h) h({ target: { error: 'x' }, preventDefault() {} });
   }
 }
+const unreadableKeys = new Set(); let lastReadEvent = null;
 let maxValue = Infinity; // like Chrome's per-value limit: a bigger put aborts the transaction
 class IDBObjectStore {
   constructor(tx) { this.transaction = tx; this.name = 'FILE_DATA'; }
@@ -39,7 +41,14 @@ class IDBObjectStore {
     tx.ops.push([key, value]); return tx._req(() => undefined);
   }
   delete(key) { const tx = this.transaction; tx.ops.push([key, undefined]); return tx._req(() => undefined); }
-  get(key) { const d = this.transaction.db.data; return this.transaction._req(() => d[key]); }
+  get(key) {
+    const d = this.transaction.db.data;
+    if (!unreadableKeys.has(key)) return this.transaction._req(() => d[key]);
+    // Chrome's "Failed to read large IndexedDB value": the request errors, and the error bubbles to the transaction.
+    const r = new Req(); const tx = this.transaction; tx.pending++;
+    tick(() => { tx.pending--; r.error = { name: 'DataError', message: 'Failed to read large IndexedDB value' }; const ev = { target: r, stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }; if (r.onerror) r.onerror(ev); lastReadEvent = ev; if (!ev.stopped && tx.onerror) tx.onerror(ev); tick(() => tx._maybeEnd()); });
+    return r;
+  }
   getAll(range) { const d = this.transaction.db.data; return this.transaction._req(() => Object.keys(d).sort().filter((k) => range.has(k)).map((k) => d[k])); }
 }
 let realSteps = 0;
@@ -148,6 +157,18 @@ await sync(db, local, { '/userfs/pack.pck': big });
 delete db.data['/userfs/pack.pck\u0001000002'];
 got = await load('/userfs/pack.pck');
 check(got.contents.length === 0 && got.timestamp.getTime() === 0, 'a head with missing parts loads empty and dated 0');
+// A value the browser can no longer read loads as an empty file dated 0 instead of failing the whole load
+// (which made the engine drop IndexedDB for the session), and the transaction never sees the error.
+db.data['/userfs/bad.bin'] = { timestamp: T(30), mode: 33188, contents: new Uint8Array(4) };
+unreadableKeys.add('/userfs/bad.bin');
+const readFailedBefore = w.idbReadFailed;
+const loadTx = (key) => new Promise((resolve) => { const tx = new Tx(db, 'readonly'); let txError = null; tx.onerror = (e) => { txError = e; }; const g = tx.objectStore('FILE_DATA').get(key); g.onsuccess = (e) => resolve({ value: e.target.result, txError: () => txError }); g.onerror = (e) => resolve({ error: e, txError: () => txError }); });
+const bad = await loadTx('/userfs/bad.bin');
+await new Promise((res) => setImmediate(res));
+check(bad.value && bad.value.contents.length === 0 && bad.value.timestamp.getTime() === 0 && bad.value.mode === 33188, 'an unreadable value loads empty, dated 0, as a file');
+check(!bad.txError() && lastReadEvent.prevented && lastReadEvent.stopped, 'and its error is handled, so the transaction does not fail');
+check(w.idbReadFailed === readFailedBefore + 1 && w.idbReadFailedLast.indexOf('/userfs/bad.bin') === 0, 'and it is counted with its path');
+unreadableKeys.clear();
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

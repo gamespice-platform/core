@@ -18,6 +18,7 @@ static var _callbacks: Dictionary = {}
 
 static var _unload_flush_installed: bool = false
 static var _sync_failures_seen: int = 0
+static var _warned_not_persistent: bool = false
 
 
 ## The [code]JavaScriptBridge[/code] singleton, or null off-web.
@@ -174,10 +175,18 @@ static func sync_failures() -> int:
 
 ## Saves [code]user://[/code] to IndexedDB and waits until a save begun after this call commits, up to [param attempts] tries.
 ## gs_web.js 2 numbers the engine's saves: each try waits up to [param wait_s] and a slow save is waited out, not taken for done;
-## an older gs_web.js gets a fixed [param settle_s]. Fails with [code]CODE_IO[/code] when every try failed or timed out; succeeds off-web.
+## an older gs_web.js gets a fixed [param settle_s]. Fails with [code]CODE_IO[/code] when every try failed or timed out, and at once when
+## the engine dropped IndexedDB for the page ([method OS.is_userfs_persistent] false); succeeds off-web.
 static func flush_filesystem(tree: SceneTree, attempts: int = 3, settle_s: float = 1.0, wait_s: float = 60.0) -> GSResult:
 	if not available() or tree == null:
 		return GSResult.success(true)
+	# The engine dropped IndexedDB for this page (its load of user:// failed): no save will ever start,
+	# so waiting attempts * wait_s for one only stalls the caller.
+	if not OS.is_userfs_persistent():
+		if not _warned_not_persistent:
+			_warned_not_persistent = true
+			GSLog.warn(SYNC_CHANNEL, "browser storage is not persistent on this page; saves are skipped", {})
+		return GSResult.fail(GSError.CODE_IO, "The browser would not save user:// to IndexedDB (not persistent on this page).")
 	var p: Variant = page()
 	var tracked: bool = p != null and typeof(p.idbSyncStarted) != TYPE_NIL
 	for attempt in maxi(attempts, 1):
