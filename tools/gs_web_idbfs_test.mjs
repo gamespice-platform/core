@@ -75,18 +75,26 @@ class IDBDatabase { constructor(name) { this.name = name; } transaction() { retu
 // gs_objects: a second database with 'blobs' and 'meta'; writes land when the transaction commits.
 const objStores = { blobs: new Map(), meta: new Map() };
 const objHold = { on: false, waiting: [], release() { this.on = false; const l = this.waiting; this.waiting = []; l.forEach((f) => f()); } }; // a slow gs_objects commit
+const objQuota = { fail: 0 }; // the next n blob writes abort with QuotaExceededError
 class OTx {
   constructor() { this.l = { complete: [], abort: [], error: [] }; this.pending = 0; this.ops = []; tick(() => this._end()); }
   addEventListener(t, f) { this.l[t].push(f); }
   _req(work) { const r = new Req(); this.pending++; tick(() => { r.result = work(); this.pending--; if (r.onsuccess) r.onsuccess({ target: r }); tick(() => this._end()); }); return r; }
-  _end() { if (this.pending || this.ended) return; if (objHold.on) { objHold.waiting.push(() => this._end()); return; } this.ended = true; this.ops.forEach((f) => f()); this.l.complete.forEach((f) => f({})); }
+  _end() { if (this.pending || this.ended) return; if (objHold.on) { objHold.waiting.push(() => this._end()); return; } this.ended = true; if (this.failErr) { this.l.abort.forEach((f) => f({ target: { error: this.failErr } })); return; } this.ops.forEach((f) => f()); this.l.complete.forEach((f) => f({})); }
   objectStore(n) {
     const tx = this; const m = objStores[n];
-    return { put(v, k) { tx.ops.push(() => m.set(k, v)); return tx._req(() => k); }, delete(k) { tx.ops.push(() => m.delete(k)); return tx._req(() => undefined); },
+    return { put(v, k) { if (n === 'blobs' && objQuota.fail > 0) { objQuota.fail--; tx.failErr = { name: 'QuotaExceededError', message: 'quota' }; } tx.ops.push(() => m.set(k, v)); return tx._req(() => k); }, delete(k) { tx.ops.push(() => m.delete(k)); return tx._req(() => undefined); },
+      clear() { tx.ops.push(() => m.clear()); return tx._req(() => undefined); },
       get(k) { return tx._req(() => m.get(k)); }, getAll() { return tx._req(() => [...m.values()]); }, getAllKeys() { return tx._req(() => [...m.keys()]); } };
   }
 }
-const indexedDB = { open() { const r = new Req(); tick(() => { r.result = { objectStoreNames: { contains: () => true }, createObjectStore() {}, transaction: () => new OTx(), close() {} }; r.onsuccess({ target: r }); }); return r; } };
+// A stored database version: opening at a higher one fires onupgradeneeded with the old version, like a browser.
+const objDbState = { version: 0, upgrades: [] };
+const indexedDB = { open(name, version) { const r = new Req(); tick(() => {
+  const old = objDbState.version; r.transaction = new OTx();
+  r.result = { objectStoreNames: { contains: () => true }, createObjectStore() {}, transaction: () => new OTx(), close() {} };
+  if (version > old) { objDbState.version = version; objDbState.upgrades.push([old, version]); if (r.onupgradeneeded) r.onupgradeneeded({ oldVersion: old, newVersion: version }); }
+  r.onsuccess({ target: r }); }); return r; } };
 const fetchCalls = [];
 const fetchMock = async (url) => { fetchCalls.push(url); return { status: 404, headers: new Headers({ 'content-length': '0' }), arrayBuffer: async () => new ArrayBuffer(0) }; };
 const ctx = { window: {}, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout, indexedDB, Blob, crypto, fetch: fetchMock, AbortController };
@@ -314,6 +322,83 @@ const db3 = { name: '/off', data: { [OP(a)]: { timestamp: T(1), mode: 33188, con
 const off = await new Promise((res) => getRemoteSet(db3, res));
 check(off.entries[OP(a)], 'without gs_objects the objects stay in the IDBFS store as before');
 w.objState = 'ready';
+
+// gs_objects housekeeping: an age prune, a size cap that evicts the least recently opened, an eviction when the browser
+// refuses a write for quota, and an emptied database when the layout version changes.
+{
+  objStores.blobs.clear(); objStores.meta.clear();
+  const db4 = { name: '/lazy4', data: {}, transaction(stores, mode) { return new Tx(this, mode); } };
+  const IDX4 = '/lazy4/godot/app_userdata/G/gs_cloud/index.json';
+  const O4 = (h) => `/lazy4/godot/app_userdata/G/gs_cloud/objects/${h.slice(0, 2)}/${h}`;
+  const objs = [1, 2, 3, 4].map((i) => { const bytes = bytesOf(1000, 40 + i); return { bytes, h: sha(bytes) }; });
+  const local4 = { [IDX4]: T(5) }; const cont4 = {};
+  for (const o of objs) { local4[O4(o.h)] = T(6); cont4[O4(o.h)] = o.bytes; }
+  db4.data[IDX4] = { timestamp: T(5), mode: 33188, contents: new Uint8Array(40) };
+  await sync(db4, local4, cont4); await pause(10);
+  check(objs.every((o) => objStores.blobs.has(o.h) && w.objectHeld(o.h)), 'prune: four 1000-byte objects stored');
+  const DAY = 86400000; const now = Date.now();
+  const age = (o, days) => objStores.meta.set(o.h, { size: 1000, used: now - days * DAY });
+  age(objs[0], 40); age(objs[1], 10); age(objs[2], 20); age(objs[3], 5);
+  w.objCacheMaxAgeDays = 30; w.objCacheMaxMiB = 0;
+  const prunedBefore = w.objPruned;
+  let n = await w.objectPrune();
+  await pause(5);
+  check(n === 1 && w.objPruned === prunedBefore + 1 && !objStores.blobs.has(objs[0].h) && !w.objectHeld(objs[0].h), 'prune: an object no game opened for 30 days is dropped (blob, meta, held)');
+  check(w.objPrunedBytes >= 1000 && [1, 2, 3].every((i) => objStores.blobs.has(objs[i].h)), 'prune: younger ones stay, bytes are counted');
+  w.objCacheMaxMiB = 2500 / 1048576;
+  n = await w.objectPrune(); await pause(5);
+  check(n === 1 && !objStores.blobs.has(objs[2].h) && !objStores.meta.has(objs[2].h) && objStores.blobs.has(objs[1].h) && objStores.blobs.has(objs[3].h), 'cap: 3000 bytes over a 2500 cap drops the least recently opened (20 days), keeps the 10 and 5 day ones');
+  w.objCacheMaxMiB = 0;
+  w.objCacheMaxAgeDays = 0;
+  age(objs[1], 400);
+  n = await w.objectPrune(); await pause(5);
+  check(n === 0 && objStores.blobs.has(objs[1].h), 'age 0 and cap 0 mean unlimited: nothing is dropped');
+  // Opened or stored since the page started: never evicted for size, even over the cap.
+  objStores.meta.set(objs[3].h, { size: 1000, used: Date.now() });
+  w.objCacheMaxMiB = 1 / 1048576;
+  n = await w.objectPrune(); await pause(5);
+  check(n === 1 && !objStores.blobs.has(objs[1].h) && objStores.blobs.has(objs[3].h), 'cap: an object opened this session stays although the total is over the cap');
+  w.objCacheMaxMiB = 0;
+  // A write over the cap schedules a prune.
+  w.objCacheMaxMiB = 1500 / 1048576; w.objPruneDelayMs = 20;
+  const E = bytesOf(1000, 77); const e = sha(E);
+  objStores.meta.set(objs[3].h, { size: 1000, used: Date.now() - 3 * DAY });
+  local4[O4(e)] = T(7); local4[O4(objs[3].h)] = T(6);
+  await sync(db4, local4, { ...cont4, [O4(e)]: E }); await pause(60);
+  check(objStores.blobs.has(e) && !objStores.blobs.has(objs[3].h), 'cap: a write that puts the store over the cap is followed by a prune of the oldest');
+  w.objCacheMaxMiB = 0;
+  // The browser refuses a write for quota: the oldest are evicted and the write is tried once more.
+  objStores.meta.set(e, { size: 1000, used: Date.now() - 2 * DAY });
+  const F = bytesOf(1000, 91); const f = sha(F);
+  local4[O4(f)] = T(8);
+  objQuota.fail = 1;
+  const q0 = w.objQuotaEvictions; const failed0 = w.objPutFailed;
+  await sync(db4, local4, { ...cont4, [O4(f)]: F }); await pause(40);
+  check(w.objQuotaEvictions === q0 + 1 && !objStores.blobs.has(e), 'quota: the refused write evicts the oldest object');
+  check(objStores.blobs.has(f) && w.objectHeld(f) && w.objPutFailed === failed0, 'quota: and the write is retried and lands, not counted as failed');
+  objQuota.fail = 2;
+  const G = bytesOf(1000, 93); const g = sha(G); local4[O4(g)] = T(9);
+  await sync(db4, local4, { ...cont4, [O4(g)]: G }); await pause(40);
+  check(!objStores.blobs.has(g) && w.objPutFailed === failed0 + 1 && w.objError.indexOf('store ' + g) === 0, 'quota: a second refusal fails the write once, with its error named');
+  objQuota.fail = 0;
+}
+// A database of another layout version is emptied on open, once.
+{
+  objStores.blobs.set('stale', new Blob([new Uint8Array(10)])); objStores.meta.set('stale', { size: 10, used: Date.now() });
+  const upgrades = objDbState.upgrades.length;
+  const verCtx = { ...ctx, window: { gsWebObjDbVersion: 7, addEventListener() {} }, IDBFactory: class {}, IDBDatabase: class {}, IDBIndex: class { openKeyCursor() {} },
+    IDBObjectStore: class { put() {} delete() {} get() {} } };
+  vm.createContext(verCtx); vm.runInContext(src, verCtx);
+  await pause(20);
+  check(verCtx.window.gsWeb.objDbVersion === 7 && verCtx.window.gsWeb.objState === 'ready', 'version: a page can name the layout version, the store opens');
+  check(objDbState.upgrades.length === upgrades + 1 && objDbState.upgrades.at(-1)[0] >= 1 && objDbState.upgrades.at(-1)[1] === 7, 'version: the open was an upgrade from an existing database');
+  check(verCtx.window.gsWeb.objCleared === 1 && objStores.blobs.size === 0 && objStores.meta.size === 0, 'version: the old contents were cleared (blobs and meta)');
+  const again = { ...verCtx, window: { gsWebObjDbVersion: 7, addEventListener() {} } };
+  objStores.blobs.set('keep', new Blob([new Uint8Array(10)])); objStores.meta.set('keep', { size: 10, used: Date.now() });
+  vm.createContext(again); vm.runInContext(src, again); await pause(20);
+  check(again.window.gsWeb.objCleared === 0 && objStores.blobs.has('keep'), 'version: opening at the same version keeps everything');
+  objStores.blobs.clear(); objStores.meta.clear();
+}
 
 // An empty-message DOMException aborts the load's transaction: the engine's line names nothing, the warning names it.
 const loadTx2 = new IDBDatabase('/userfs').transaction(['FILE_DATA'], 'readwrite');

@@ -102,10 +102,22 @@
   w.objMigrateDelayMs = 5000;  // after the first listing, so moving old objects does not compete with the load
   w.objMigratePauseMs = 50;
   w.objCacheMaxAgeDays = 30;   // objects no game opened for this long are dropped (0 = keep them all)
+  w.objCacheMaxMiB = 0;        // gs_objects holds at most this many MiB: the least recently opened go first (0 = unlimited)
+  w.objPruneDelayMs = 5000;    // a write that put gs_objects over objCacheMaxMiB is followed by a prune this much later
+  w.objDbVersion = 1;          // bump when the stored layout changes: an older database is emptied on open
+  try {
+    var cfgAge = Number(window.gsWebObjectMaxAgeDays);
+    if (window.gsWebObjectMaxAgeDays !== undefined && cfgAge >= 0) { w.objCacheMaxAgeDays = cfgAge; }
+    var cfgMiB = Number(window.gsWebObjectMaxMiB);
+    if (window.gsWebObjectMaxMiB !== undefined && cfgMiB >= 0) { w.objCacheMaxMiB = cfgMiB; }
+    var cfgVer = Math.floor(Number(window.gsWebObjDbVersion));
+    if (cfgVer >= 1) { w.objDbVersion = cfgVer; }
+  } catch (err) { /* defaults */ }
   w.objState = 'opening';
   w.objError = '';
   w.objHidden = 0; w.objMigrated = 0; w.objMigratedBytes = 0; w.objStored = 0; w.objStoredBytes = 0;
-  w.objCacheHits = 0; w.objCacheMisses = 0; w.objCacheBadHash = 0; w.objPruned = 0;
+  w.objCacheHits = 0; w.objCacheMisses = 0; w.objCacheBadHash = 0; w.objPruned = 0; w.objPrunedBytes = 0; w.objQuotaEvictions = 0; w.objCleared = 0;
+  var objSessionStart = Date.now();  // what a game opened or stored since the page started is never evicted for size
   /* Saves' object writes: asked for, already held (no write), in flight now, failed. */
   w.objPutCalls = 0; w.objPutHeld = 0; w.objPutPending = 0; w.objPutFailed = 0;
   var objDb = null;
@@ -135,12 +147,21 @@
   function objOpen() {
     if (typeof indexedDB === 'undefined' || !indexedDB) { objSettle(null, 'no indexedDB'); return; }
     var req;
-    try { req = indexedDB.open(OBJ_DB, 1); } catch (err) { objSettle(null, err); return; }
+    try { req = indexedDB.open(OBJ_DB, w.objDbVersion); } catch (err) { objSettle(null, err); return; }
     var timer = setTimeout(function () { objSettle(null, 'open timed out'); }, w.objOpenTimeoutMs);
-    req.onupgradeneeded = function () {
+    req.onupgradeneeded = function (ev) {
       var d = req.result;
+      var hadOld = !!(ev && ev.oldVersion > 0);   // a layout of another version: nothing in it can be trusted, start empty
       if (!d.objectStoreNames.contains('blobs')) { d.createObjectStore('blobs'); }
       if (!d.objectStoreNames.contains('meta')) { d.createObjectStore('meta'); }
+      if (hadOld) {
+        try {
+          var utx = req.transaction;
+          utx.objectStore('blobs').clear();
+          utx.objectStore('meta').clear();
+          w.objCleared++;
+        } catch (err) { objFail('upgrade', err); }
+      }
     };
     req.onerror = function () { clearTimeout(timer); objSettle(null, req.error); };
     req.onsuccess = function () {
@@ -170,26 +191,48 @@
     if (v.byteLength !== undefined) { return Promise.resolve(new Uint8Array(v.buffer || v, v.byteOffset || 0, v.byteLength)); }
     return Promise.resolve(null);
   }
-  /* Resolves true once the object is in gs_objects, false when the write failed. */
+  /* Resolves true once the object is in gs_objects, false when the write failed. A write the browser refuses for quota
+   * evicts the least recently opened objects (twice the object's size, at least 64 MiB) and tries once more. */
   function objPut(sha, blob, size) {
     w.objPutCalls++;
     if (objHave[sha]) { w.objPutHeld++; return Promise.resolve(true); }
     if (objWriting[sha]) { return objWriting[sha]; }
     w.objPutPending++;
-    var p = new Promise(function (resolve) {
-      var failed = false;
-      var fail = function (e) { if (failed) { return; } failed = true; w.objPutFailed++; objFail('store ' + sha, (e && e.target && e.target.error) || 'aborted'); resolve(false); };
-      try {
-        var tx = objTx('readwrite', function () {
-          objHave[sha] = true;
-          w.objStored++;
-          w.objStoredBytes += size;
-          resolve(true);
-        }, fail);
-        tx.objectStore('blobs').put(blob, sha);
-        tx.objectStore('meta').put({ size: size, used: Date.now() }, sha);
-      } catch (err) { fail({ target: { error: err } }); }
-    }).then(function (ok) { delete objWriting[sha]; w.objPutPending--; return ok; });
+    var attempt = function (again) {
+      return new Promise(function (resolve) {
+        var failed = false;
+        var fail = function (e) {
+          if (failed) { return; }
+          failed = true;
+          var err = (e && e.target && e.target.error) || 'aborted';
+          if (again && err && err.name === 'QuotaExceededError') {
+            objSweep({ freeBytes: Math.max(size * 2, 64 * 1048576) }).then(function (n) {
+              w.objQuotaEvictions += n;
+              resolve(attempt(false));
+            });
+            return;
+          }
+          w.objPutFailed++;
+          objFail('store ' + sha, err);
+          resolve(false);
+        };
+        try {
+          var tx = objTx('readwrite', function () {
+            objHave[sha] = true;
+            w.objStored++;
+            w.objStoredBytes += size;
+            resolve(true);
+          }, fail);
+          tx.objectStore('blobs').put(blob, sha);
+          tx.objectStore('meta').put({ size: size, used: Date.now() }, sha);
+        } catch (err) { fail({ target: { error: err } }); }
+      });
+    };
+    var p = attempt(true).then(function (ok) {
+      delete objWriting[sha]; w.objPutPending--;
+      if (ok) { schedulePrune(); }
+      return ok;
+    });
     objWriting[sha] = p;
     return p;
   }
@@ -213,28 +256,57 @@
       tx.objectStore('meta').delete(sha);
     } catch (err) { /* stays until the next prune */ }
   }
-  function objPrune() {
-    var days = w.objCacheMaxAgeDays;
-    if (!(days > 0) || w.objState !== 'ready') { return; }
-    try {
-      var tx = objTx('readwrite');
-      var meta = tx.objectStore('meta');
-      var keys = meta.getAllKeys();
-      var vals = meta.getAll();
-      vals.onsuccess = function () {
-        var cut = Date.now() - days * 86400000;
-        var k = keys.result || [];
-        var v = vals.result || [];
-        for (var i = 0; i < k.length && i < v.length; i++) {
-          if (v[i] && v[i].used < cut && !objWriting[k[i]]) {
-            meta.delete(k[i]);
-            tx.objectStore('blobs').delete(k[i]);
-            delete objHave[k[i]];
-            w.objPruned++;
+  /* One pass over gs_objects' meta store. Drops what no game opened for objCacheMaxAgeDays, then the least recently
+   * opened until the total is within objCacheMaxMiB, then (opts.freeBytes) enough more to free that many bytes. An
+   * object opened or stored since this page started, or being written, is kept. Resolves how many it removed. */
+  function objSweep(opts) {
+    return new Promise(function (resolve) {
+      if (w.objState !== 'ready') { resolve(0); return; }
+      var removed = 0;
+      try {
+        var tx = objTx('readwrite', function () { resolve(removed); }, function () { resolve(0); });
+        var meta = tx.objectStore('meta');
+        var keys = meta.getAllKeys();
+        var vals = meta.getAll();
+        vals.onsuccess = function () {
+          var k = keys.result || [];
+          var v = vals.result || [];
+          var days = w.objCacheMaxAgeDays;
+          var cut = days > 0 ? Date.now() - days * 86400000 : -1;
+          var keep = [];
+          var total = 0;
+          var drop = function (sha, size) {
+            meta.delete(sha);
+            tx.objectStore('blobs').delete(sha);
+            delete objHave[sha];
+            removed++; w.objPruned++; w.objPrunedBytes += size;
+          };
+          for (var i = 0; i < k.length && i < v.length; i++) {
+            var m = v[i] || {};
+            var size = m.size > 0 ? m.size : 0;
+            if (m.used < cut && !objWriting[k[i]]) { drop(k[i], size); } else { total += size; keep.push({ sha: k[i], size: size, used: m.used || 0 }); }
           }
-        }
-      };
-    } catch (err) { objFail('prune', err); }
+          var limit = w.objCacheMaxMiB > 0 ? w.objCacheMaxMiB * 1048576 : Infinity;
+          if (opts && opts.freeBytes > 0) { limit = Math.min(limit, total - opts.freeBytes); }
+          if (total > limit) {
+            keep.sort(function (x, y) { return x.used - y.used; });
+            for (var j = 0; j < keep.length && total > limit; j++) {
+              if (keep[j].used >= objSessionStart || objWriting[keep[j].sha]) { continue; }
+              drop(keep[j].sha, keep[j].size);
+              total -= keep[j].size;
+            }
+          }
+        };
+      } catch (err) { objFail('prune', err); resolve(0); }
+    });
+  }
+  function objPrune() { return objSweep(null); }
+  var prunePending = false;
+  /* After a write, when a size cap is set, one prune a little later (not one per object). */
+  function schedulePrune() {
+    if (prunePending || !(w.objCacheMaxMiB > 0)) { return; }
+    prunePending = true;
+    setTimeout(function () { prunePending = false; objPrune(); }, w.objPruneDelayMs);
   }
   function sha256hex(bytes) {
     var subtle = typeof crypto !== 'undefined' && crypto && crypto.subtle;
@@ -826,5 +898,7 @@
     for (k in all) { w.objectDrop(k); n++; }
     return n;
   };
+  // Runs the age and size prune now; resolves how many objects it removed.
+  w.objectPrune = function () { return objPrune(); };
   w.publish = function (key, text) { w.published[key] = text; w.publishedAt[key] = performance.now(); };
 })();
