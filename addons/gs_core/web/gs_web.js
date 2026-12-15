@@ -141,6 +141,9 @@
       };
       req.onsuccess = function () {
         var head = req.result;
+        w.idbReads++;
+        if (head && head.contents && head.contents.byteLength) { w.idbReadBytes += head.contents.byteLength; }
+        if (head && head.parts) { w.idbReadBytes += head.size || 0; }
         if (!head || !head.parts) { succeed(head); return; }
         var all = store.getAll(partRange(key));
         all.onsuccess = function () {
@@ -246,6 +249,67 @@
   }
 
   try { installIdbfsRemoteCache(); } catch (err) { /* the engine's own walk still works */ }
+
+  /* When the engine cannot load user:// it prints "IndexedDB not available: " + err.message and keeps user:// in memory
+   * only, so nothing saves for the rest of the page. Chrome's DOMException for an aborted transaction or an internal
+   * failure often has an empty message, so that line named nothing (release smoke, 2026-12-15). This records the last
+   * IndexedDB failure the page saw (an open, a request or a transaction abort) by DOMException name and code, and
+   * prints it, with the storage usage and what the load had read, as a warning right after the engine's line. */
+  w.idbLastError = '';
+  w.idbReads = 0;
+  w.idbReadBytes = 0;
+  w.idbUnavailable = '';
+  function describeError(err) {
+    if (!err) { return 'no error object'; }
+    var s = String(err.name || (err.constructor && err.constructor.name) || typeof err);
+    if (err.code) { s += ' code=' + err.code; }
+    if (err.errno !== undefined) { s += ' errno=' + err.errno; }
+    s += ' message="' + String(err.message === undefined ? err : err.message) + '"';
+    return s;
+  }
+  function noteIdbError(where, err) { w.idbLastError = where + ': ' + describeError(err); }
+  function installIdbDiagnostics() {
+    if (typeof IDBFactory === 'undefined' || typeof IDBDatabase === 'undefined') { return; }
+    var origOpen = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name) {
+      var req = origOpen.apply(this, arguments);
+      try {
+        req.addEventListener('error', function () { noteIdbError('open ' + name, req.error); });
+        req.addEventListener('blocked', function () { noteIdbError('open ' + name, { name: 'blocked', message: 'another connection did not close for the version change' }); });
+      } catch (err) { /* diagnostics only */ }
+      return req;
+    };
+    var origTx = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode) {
+      var tx = origTx.apply(this, arguments);
+      var label = (mode || 'readonly') + ' transaction on ' + this.name;
+      try {
+        tx.addEventListener('error', function (e) { noteIdbError('request in ' + label, e && e.target && e.target.error); });
+        tx.addEventListener('abort', function () { noteIdbError(label + ' aborted', tx.error || { name: 'AbortError', message: 'aborted with no error' }); });
+      } catch (err) { /* diagnostics only */ }
+      return tx;
+    };
+  }
+  try { installIdbDiagnostics(); } catch (err) { /* diagnostics only */ }
+
+  function reportUnavailable() {
+    var why = w.idbLastError || 'no IndexedDB error was seen on this page';
+    var tail = '; reads=' + w.idbReads + ' read_mib=' + Math.round(w.idbReadBytes / 1048576) + ' read_failed=' + w.idbReadFailed;
+    w.idbUnavailable = why + tail;
+    var say = function (storage) { console.warn('gs_web: IndexedDB not available because ' + why + '; storage ' + storage + tail); };
+    if (!(navigator.storage && navigator.storage.estimate)) { say('unknown'); return; }
+    navigator.storage.estimate().then(function (e) {
+      say(Math.round((e.usage || 0) / 1048576) + '/' + Math.round((e.quota || 0) / 1048576) + ' MiB');
+    }, function () { say('unknown'); });
+  }
+  var origLog = console.log;
+  console.log = function () {
+    var r = origLog.apply(console, arguments);
+    if (arguments.length && String(arguments[0]).indexOf('IndexedDB not available') === 0) {
+      try { reportUnavailable(); } catch (err) { /* diagnostics only */ }
+    }
+    return r;
+  };
 
   /* Ctrl+W/T/N cannot be cancelled by a page; the leave prompt covers them while armed. */
   var guard = window.__gsTabGuard = window.__gsTabGuard || { armed: false };

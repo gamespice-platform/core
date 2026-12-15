@@ -64,7 +64,12 @@ class IDBIndex {
   }
 }
 
-const ctx = { window: {}, console: { error() {}, log: console.log }, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout };
+// The engine's "IndexedDB not available: " line carries err.message, often empty; gs_web.js names the error.
+const warned = [];
+class FakeTx { constructor() { this.l = {}; } addEventListener(t, f) { (this.l[t] = this.l[t] || []).push(f); } fire(t, e) { (this.l[t] || []).forEach((f) => f(e)); } }
+class IDBFactory { open() { return new FakeTx(); } }
+class IDBDatabase { constructor(name) { this.name = name; } transaction() { return new FakeTx(); } }
+const ctx = { window: {}, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout };
 ctx.window.addEventListener = () => {};
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
@@ -169,6 +174,16 @@ check(bad.value && bad.value.contents.length === 0 && bad.value.timestamp.getTim
 check(!bad.txError() && lastReadEvent.prevented && lastReadEvent.stopped, 'and its error is handled, so the transaction does not fail');
 check(w.idbReadFailed === readFailedBefore + 1 && w.idbReadFailedLast.indexOf('/userfs/bad.bin') === 0, 'and it is counted with its path');
 unreadableKeys.clear();
+
+// An empty-message DOMException aborts the load's transaction: the engine's line names nothing, the warning names it.
+const loadTx2 = new IDBDatabase('/userfs').transaction(['FILE_DATA'], 'readwrite');
+loadTx2.error = { name: 'UnknownError', code: 0, message: '' };
+loadTx2.fire('abort', {});
+ctx.console.log('IndexedDB not available: ');
+const named = warned.find((m) => m.indexOf('gs_web: IndexedDB not available because') === 0) || '';
+check(named.indexOf('readwrite transaction on /userfs aborted: UnknownError') > 0 && named.indexOf('storage unknown') > 0 && named.indexOf('reads=') > 0, 'an empty "IndexedDB not available" line is followed by a warning naming the DOMException, storage and reads');
+const before = warned.length; ctx.console.log('ordinary line');
+check(warned.length === before, 'other log lines add no warning');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
