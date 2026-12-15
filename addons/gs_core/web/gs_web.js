@@ -86,7 +86,17 @@
    *     gs_objects after checking its SHA-256, so only the objects a game opens are read, when it opens them;
    *   - objects an older shell stored in FILE_DATA move to gs_objects in the background one at a time (or at
    *     once when a download asks for one) and leave FILE_DATA, so the store shrinks.
-   * When gs_objects cannot be opened, nothing changes: objects stay in FILE_DATA as before. */
+   * When gs_objects cannot be opened, nothing changes: objects stay in FILE_DATA as before.
+   * OFF unless the page sets window.gsWebObjectStore = true (or ?gs_object_store=1) before this file loads:
+   * gs-cloud does not yet know an object can live outside user:// (its reconcile drops the index entries of
+   * hidden objects and its bundle fetches do not go through the per-object URL), so on 2026-12-15 every
+   * second launch in the release smoke downloaded its whole pack again. Turn it on once gs-cloud asks
+   * GSWeb about gs_objects before it drops or bundles an object. */
+  var objEnabled = false;
+  try {
+    objEnabled = window.gsWebObjectStore === true
+      || /[?&]gs_object_store=1(?:&|$)/.test((window.location && window.location.search) || '');
+  } catch (err) { objEnabled = false; }
   var OBJ_DB = 'gs_objects';
   w.idbLazyPattern = /\/gs_cloud\/objects\/([0-9a-f]{2})\/([0-9a-f]{64})$/;
   w.objUrlPattern = /\/([0-9a-f]{2})\/([0-9a-f]{64})(?:[?#].*)?$/;
@@ -554,7 +564,9 @@
   }
 
   try { installIdbfsRemoteCache(); } catch (err) { /* the engine's own walk still works */ }
-  if (idbOrig) {
+  if (!objEnabled) {
+    objSettle(null, 'off (window.gsWebObjectStore not set)');
+  } else if (idbOrig) {
     try { objOpen(); } catch (err) { objSettle(null, err); }
   } else {
     objSettle(null, 'no IDBFS hooks');

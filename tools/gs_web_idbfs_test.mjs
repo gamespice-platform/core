@@ -88,10 +88,15 @@ class OTx {
 const indexedDB = { open() { const r = new Req(); tick(() => { r.result = { objectStoreNames: { contains: () => true }, createObjectStore() {}, transaction: () => new OTx(), close() {} }; r.onsuccess({ target: r }); }); return r; } };
 const fetchCalls = [];
 const fetchMock = async (url) => { fetchCalls.push(url); return { status: 404, headers: new Headers({ 'content-length': '0' }), arrayBuffer: async () => new ArrayBuffer(0) }; };
-const ctx = { window: {}, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout, indexedDB, Blob, crypto, fetch: fetchMock, AbortController };
+const ctx = { window: { gsWebObjectStore: true }, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout, indexedDB, Blob, crypto, fetch: fetchMock, AbortController };
 ctx.window.addEventListener = () => {};
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
+// The object store is opt-in: a page that does not set window.gsWebObjectStore keeps every object in FILE_DATA.
+const offCtx = { ...ctx, window: { addEventListener() {} }, IDBFactory: class {}, IDBDatabase: class {}, IDBIndex: class { openKeyCursor() {} },
+  IDBObjectStore: class { put() {} delete() {} get() {} } };
+vm.createContext(offCtx);
+vm.runInContext(src, offCtx);
 const w = ctx.window.gsWeb;
 w.objMigrateDelayMs = 150; w.objMigratePauseMs = 1; // the move of old objects starts 150 ms after a listing
 
@@ -114,6 +119,7 @@ function sync(db, local, contents = {}) {
 
 let failed = 0; let passed = 0;
 const check = (ok, what) => { if (ok) passed++; else { failed++; console.log('FAIL', what); } };
+check(offCtx.window.gsWeb.objState === 'off', 'without window.gsWebObjectStore the object store stays off (objState ' + offCtx.window.gsWeb.objState + ')');
 const sameSet = (remote, db) => { const a = Object.keys(remote.entries).sort(); const b = Object.keys(db.data).sort(); return a.join() === b.join() && a.every((k) => remote.entries[k].timestamp.getTime() === db.data[k].timestamp.getTime()); };
 const db = { name: '/userfs', data: {} };
 const T = (n) => new Date(1000 * n);
