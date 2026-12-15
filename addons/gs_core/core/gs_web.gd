@@ -121,6 +121,48 @@ static func heap_bytes() -> int:
 	return int(p.heapBytes())
 
 
+## True when the page's lazy object store (gs_objects) is open. Off-web, without the page script and while the store is
+## off (the default unless the page sets window.gsWebObjectStore) it is false.
+static func object_store_ready() -> bool:
+	var p: Variant = page()
+	if p == null:
+		return false
+	return str(p.objectStoreState()) == "ready"
+
+
+## True when the object [param sha] (64 hex chars) is in gs_objects, not in the heap: it has no file under user://, yet a
+## download of its URL is answered from gs_objects without the network. False when the store is not ready.
+static func object_held(sha: String) -> bool:
+	var p: Variant = page()
+	if p == null:
+		return false
+	return p.objectHeld(sha) == true
+
+
+## How many objects gs_objects holds (0 when the store is not ready).
+static func held_object_count() -> int:
+	var p: Variant = page()
+	if p == null:
+		return 0
+	return int(p.objectHeldCount())
+
+
+## Forgets [param sha] in gs_objects (and an old copy still waiting in IndexedDB); true when it was held.
+static func drop_object(sha: String) -> bool:
+	var p: Variant = page()
+	if p == null:
+		return false
+	return p.objectDrop(sha) == true
+
+
+## Forgets every object in gs_objects; returns how many were held.
+static func clear_objects() -> int:
+	var p: Variant = page()
+	if p == null:
+		return 0
+	return int(p.objectClear())
+
+
 ## Parks [param text] at window.gsWeb.published[key], for a harness to read. A no-op without the page script.
 static func publish(key: String, text: String) -> void:
 	var p: Variant = page()

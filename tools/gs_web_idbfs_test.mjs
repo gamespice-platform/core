@@ -88,12 +88,12 @@ class OTx {
 const indexedDB = { open() { const r = new Req(); tick(() => { r.result = { objectStoreNames: { contains: () => true }, createObjectStore() {}, transaction: () => new OTx(), close() {} }; r.onsuccess({ target: r }); }); return r; } };
 const fetchCalls = [];
 const fetchMock = async (url) => { fetchCalls.push(url); return { status: 404, headers: new Headers({ 'content-length': '0' }), arrayBuffer: async () => new ArrayBuffer(0) }; };
-const ctx = { window: { gsWebObjectStore: true }, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout, indexedDB, Blob, crypto, fetch: fetchMock, AbortController };
+const ctx = { window: {}, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout, indexedDB, Blob, crypto, fetch: fetchMock, AbortController };
 ctx.window.addEventListener = () => {};
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
-// The object store is opt-in: a page that does not set window.gsWebObjectStore keeps every object in FILE_DATA.
-const offCtx = { ...ctx, window: { addEventListener() {} }, IDBFactory: class {}, IDBDatabase: class {}, IDBIndex: class { openKeyCursor() {} },
+// The object store is on by default; a page that sets window.gsWebObjectStore = false keeps every object in FILE_DATA.
+const offCtx = { ...ctx, window: { gsWebObjectStore: false, addEventListener() {} }, IDBFactory: class {}, IDBDatabase: class {}, IDBIndex: class { openKeyCursor() {} },
   IDBObjectStore: class { put() {} delete() {} get() {} } };
 vm.createContext(offCtx);
 vm.runInContext(src, offCtx);
@@ -119,7 +119,7 @@ function sync(db, local, contents = {}) {
 
 let failed = 0; let passed = 0;
 const check = (ok, what) => { if (ok) passed++; else { failed++; console.log('FAIL', what); } };
-check(offCtx.window.gsWeb.objState === 'off', 'without window.gsWebObjectStore the object store stays off (objState ' + offCtx.window.gsWeb.objState + ')');
+check(offCtx.window.gsWeb.objState === 'off', 'with window.gsWebObjectStore = false the object store stays off (objState ' + offCtx.window.gsWeb.objState + ')');
 const sameSet = (remote, db) => { const a = Object.keys(remote.entries).sort(); const b = Object.keys(db.data).sort(); return a.join() === b.join() && a.every((k) => remote.entries[k].timestamp.getTime() === db.data[k].timestamp.getTime()); };
 const db = { name: '/userfs', data: {} };
 const T = (n) => new Date(1000 * n);
@@ -262,6 +262,35 @@ got2 = await fetched(w.fetchStart(URL_OF(sha(bytesOf(9, 3))), '{}', 0, 0));
 check(got2 && fetchCalls.length === 2, 'an object not cached goes to the network');
 got2 = await fetched(w.fetchStart(URL_OF(a), '{}', 0, 100));
 check(got2 && got2.info.error === 'too_large', 'a cached object over max_bytes is refused like a download');
+// What gs-cloud asks: is the object held (so a missing heap file is not a missing object), and forget it.
+const D = bytesOf(900, 17); const d = sha(D);
+check(w.objectStoreState() === 'ready' && w.objectHeld(a) === true && w.objectHeld(b) === true, 'objectHeld: objects in gs_objects are held although not in the heap');
+check(w.objectHeld(d) === false && w.objectHeld('nothex') === false && w.objectHeld(undefined) === false, 'objectHeld: an unknown hash or a bad argument is not held');
+objStores.blobs.set(d, new Blob([D])); objStores.meta.set(d, { size: D.length, used: Date.now() });
+check(w.objectHeld(d) === false, 'objectHeld: the answer is the opened index, a stray blob is not claimed');
+const heldBefore = w.objectHeldCount();
+check(heldBefore >= 2, 'objectHeldCount counts the held objects (' + heldBefore + ')');
+check(w.objectDrop(a) === true && w.objectHeld(a) === false, 'objectDrop: a dropped object is no longer held');
+await pause(5);
+check(!objStores.blobs.has(a) && !objStores.meta.has(a), 'objectDrop: deleted from gs_objects (blob and meta)');
+got2 = await fetched(w.fetchStart(URL_OF(a), '{}', 0, 0));
+check(got2 && got2.info.status === 404 && fetchCalls.length === 3, 'a dropped object goes to the network again, the cache does not resurrect it');
+check(w.objectDrop(a) === false && w.objectHeldCount() === heldBefore - 1, 'dropping twice is harmless');
+check(w.objectClear() >= 1 && w.objectHeld(b) === false && w.objectHeldCount() === 0, 'objectClear forgets every held object');
+await pause(5);
+check(!objStores.blobs.has(b), 'objectClear: deleted from gs_objects');
+// An old copy still in FILE_DATA is held, and dropping it removes it for good (no migrate on the next listing).
+const dbP = { name: '/lazyp', data: {}, transaction(stores, mode) { return new Tx(this, mode); } };
+dbP.data['/lazyp/godot/app_userdata/G/gs_cloud/index.json'] = { timestamp: T(5), mode: 33188, contents: new Uint8Array(40) };
+dbP.data[OP(a)] = { timestamp: T(5), mode: 33188, contents: A };
+await new Promise((res) => getRemoteSet(dbP, res));
+check(w.objectHeld(a) === true, 'objectHeld: an object an older shell left in FILE_DATA is held too');
+w.objectDrop(a);
+await pause(400);
+check(!w.objectHeld(a) && !Object.keys(dbP.data).some((k) => k.endsWith(a)) && !objStores.blobs.has(a), 'dropping it removes it from FILE_DATA and gs_objects');
+w.objState = 'off';
+check(w.objectHeld(c) === false && w.objectDrop(c) === false && w.objectClear() === 0 && w.objectStoreState() === 'off', 'with the store off nothing is held, dropped or cleared');
+w.objState = 'ready';
 // Without gs_objects nothing is left out.
 w.objState = 'off';
 const db3 = { name: '/off', data: { [OP(a)]: { timestamp: T(1), mode: 33188, contents: A } } };

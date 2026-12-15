@@ -87,16 +87,14 @@
    *   - objects an older shell stored in FILE_DATA move to gs_objects in the background one at a time (or at
    *     once when a download asks for one) and leave FILE_DATA, so the store shrinks.
    * When gs_objects cannot be opened, nothing changes: objects stay in FILE_DATA as before.
-   * OFF unless the page sets window.gsWebObjectStore = true (or ?gs_object_store=1) before this file loads:
-   * gs-cloud does not yet know an object can live outside user:// (its reconcile drops the index entries of
-   * hidden objects and its bundle fetches do not go through the per-object URL), so on 2026-12-15 every
-   * second launch in the release smoke downloaded its whole pack again. Turn it on once gs-cloud asks
-   * GSWeb about gs_objects before it drops or bundles an object. */
-  var objEnabled = false;
+   * ON unless the page sets window.gsWebObjectStore = false (or ?gs_object_store=0) before this file loads.
+   * gs-cloud (API 47) asks GSWeb.object_held before it drops an index entry or bundles an object, so a held
+   * object is neither forgotten nor downloaded again. An older gs-cloud does not know this: pair them. */
+  var objEnabled = true;
   try {
-    objEnabled = window.gsWebObjectStore === true
-      || /[?&]gs_object_store=1(?:&|$)/.test((window.location && window.location.search) || '');
-  } catch (err) { objEnabled = false; }
+    objEnabled = window.gsWebObjectStore !== false
+      && !/[?&]gs_object_store=0(?:&|$)/.test((window.location && window.location.search) || '');
+  } catch (err) { objEnabled = true; }
   var OBJ_DB = 'gs_objects';
   w.idbLazyPattern = /\/gs_cloud\/objects\/([0-9a-f]{2})\/([0-9a-f]{64})$/;
   w.objUrlPattern = /\/([0-9a-f]{2})\/([0-9a-f]{64})(?:[?#].*)?$/;
@@ -565,7 +563,7 @@
 
   try { installIdbfsRemoteCache(); } catch (err) { /* the engine's own walk still works */ }
   if (!objEnabled) {
-    objSettle(null, 'off (window.gsWebObjectStore not set)');
+    objSettle(null, 'off (window.gsWebObjectStore = false)');
   } else if (idbOrig) {
     try { objOpen(); } catch (err) { objSettle(null, err); }
   } else {
@@ -779,5 +777,38 @@
   };
 
   /* A named string for a harness (Playwright) to read: window.gsWeb.published[key] and its performance.now() in publishedAt[key]. */
+  // The object store as the page's caches see it. A held object is not in MEMFS (the heap) but gs_objects has it, and
+  // fetchStart serves its URL from there, so a caller may treat it as present: it loads without a download.
+  w.objectStoreState = function () { return w.objState; };
+  w.objectHeld = function (sha) {
+    return w.objState === 'ready' && typeof sha === 'string' && !!(objHave[sha] || pendingBySha[sha]);
+  };
+  w.objectHeldCount = function () {
+    if (w.objState !== 'ready') { return 0; }
+    var n = 0;
+    var k;
+    for (k in objHave) { if (objHave[k]) { n++; } }
+    for (k in pendingBySha) { if (!objHave[k]) { n++; } }
+    return n;
+  };
+  // Forgets one object everywhere: gs_objects, and a copy still waiting in FILE_DATA to be moved.
+  w.objectDrop = function (sha) {
+    if (typeof sha !== 'string' || w.objState !== 'ready') { return false; }
+    var had = !!(objHave[sha] || pendingBySha[sha]);
+    /* An old copy still in FILE_DATA: move it out first (that deletes the original), or the next listing would find it again. */
+    if (pendingBySha[sha]) { migrateOne(pendingBySha[sha]).then(function () { objDelete(sha); }); }
+    objDelete(sha);
+    return had;
+  };
+  w.objectClear = function () {
+    if (w.objState !== 'ready') { return 0; }
+    var all = {};
+    var k;
+    for (k in objHave) { all[k] = true; }
+    for (k in pendingBySha) { all[k] = true; }
+    var n = 0;
+    for (k in all) { w.objectDrop(k); n++; }
+    return n;
+  };
   w.publish = function (key, text) { w.published[key] = text; w.publishedAt[key] = performance.now(); };
 })();

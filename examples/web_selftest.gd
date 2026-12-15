@@ -3,7 +3,7 @@ extends Node
 ## The browser half (a failed IndexedDB save counted, logged and retried) is seen with tools/idb_probe.sh (a real Chromium: user:// files kept after a tab closed right after a write burst).
 ## Run: godot --headless --path . res://examples/web_selftest.tscn
 
-const CHECKS := 25
+const CHECKS := 27
 
 var _passed := 0
 var _failed := 0
@@ -30,6 +30,8 @@ func _ready() -> void:
 	_check(GSWeb.flush_verdict(0, 0, 0, 0) == GSWeb.FLUSH_PENDING, "no save yet is pending")
 	_check(GSWeb.page() == null, "page() is null off-web")
 	_check(GSWeb.heap_bytes() == 0, "heap_bytes is 0 off-web")
+	_check(not GSWeb.object_store_ready() and not GSWeb.object_held("0".repeat(64)), "no object store off-web")
+	_check(GSWeb.held_object_count() == 0 and not GSWeb.drop_object("0".repeat(64)) and GSWeb.clear_objects() == 0, "the object store calls are no-ops off-web")
 	_check(not GSWeb.lock_keyboard().ok, "lock_keyboard reports no page off-web")
 	_check(not GSWeb.post_to_parent({"type": "x"}).ok, "post_to_parent reports no page off-web")
 	_check(not GSWeb.download_text("a", "a.txt").ok, "download_text reports no page off-web")

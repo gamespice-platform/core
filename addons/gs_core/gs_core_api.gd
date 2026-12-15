@@ -4,5 +4,5 @@ extends RefCounted
 ## could call; OLDEST is raised to LEVEL when something callable is removed or changes meaning.
 
 # What each level added: docs/addon-api.md.
-const LEVEL := 64
+const LEVEL := 65
 const OLDEST := 43
