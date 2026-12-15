@@ -75,16 +75,283 @@
     ops.push([path, stamp, req]);
   }
 
+  /* Game objects live outside the IDBFS store. Emscripten loads every file of the IDBFS store into memory
+   * when the engine starts, and every game on the origin shares that store (/userfs), so each game read
+   * every game's downloaded packs at start: 1.5-2.8 GiB read and a 2-4.3 GiB heap in the release smoke,
+   * then Playlot hung. gs-cloud's objects (user://gs_cloud/objects/<aa>/<sha256>, content-addressed and
+   * verified before they land there) are kept in their own database, gs_objects, instead:
+   *   - the IDBFS listing leaves them out, so the engine never loads them at start;
+   *   - a save's put of one goes to gs_objects (once per hash, shared by every game) and not to FILE_DATA;
+   *   - gs-cloud then finds the object missing and downloads it through fetchStart, which serves it from
+   *     gs_objects after checking its SHA-256, so only the objects a game opens are read, when it opens them;
+   *   - objects an older shell stored in FILE_DATA move to gs_objects in the background one at a time (or at
+   *     once when a download asks for one) and leave FILE_DATA, so the store shrinks.
+   * When gs_objects cannot be opened, nothing changes: objects stay in FILE_DATA as before. */
+  var OBJ_DB = 'gs_objects';
+  w.idbLazyPattern = /\/gs_cloud\/objects\/([0-9a-f]{2})\/([0-9a-f]{64})$/;
+  w.objUrlPattern = /\/([0-9a-f]{2})\/([0-9a-f]{64})(?:[?#].*)?$/;
+  w.objOpenTimeoutMs = 3000;   // the IDBFS listing waits this long for gs_objects, then goes on without it
+  w.objMigrateDelayMs = 5000;  // after the first listing, so moving old objects does not compete with the load
+  w.objMigratePauseMs = 50;
+  w.objCacheMaxAgeDays = 30;   // objects no game opened for this long are dropped (0 = keep them all)
+  w.objState = 'opening';
+  w.objError = '';
+  w.objHidden = 0; w.objMigrated = 0; w.objMigratedBytes = 0; w.objStored = 0; w.objStoredBytes = 0;
+  w.objCacheHits = 0; w.objCacheMisses = 0; w.objCacheBadHash = 0; w.objPruned = 0;
+  var objDb = null;
+  var objWaiters = [];
+  var objHave = {};          // sha -> true: stored in gs_objects
+  var objWriting = {};       // sha -> Promise of the write in flight
+  var hidden = {};           // IDBFS db name -> objects the last listing left out (still in FILE_DATA)
+  var lazyLocal = {};        // IDBFS db name -> {path: Date}: objects this page's saves sent to gs_objects
+  var pending = {};          // FILE_DATA path -> {db, dbName, sha, promise}: still to move
+  var pendingBySha = {};     // sha -> one pending path holding it
+  var migrateQueue = [];
+  var migrateScheduled = false;
+  var migrateReading = false;
+  var idbOrig = null;        // the unhooked put/delete/get, set by installIdbfsRemoteCache
+
+  function objFail(where, err) { w.objError = where + ': ' + String((err && (err.message || err.name)) || err); }
+  function objSettle(db, err) {
+    if (w.objState !== 'opening') { if (db) { db.close(); } return; }
+    objDb = db;
+    w.objState = db ? 'ready' : 'off';
+    if (err) { objFail('open', err); }
+    var list = objWaiters;
+    objWaiters = [];
+    for (var i = 0; i < list.length; i++) { list[i](); }
+  }
+  function whenObj(fn) { if (w.objState === 'opening') { objWaiters.push(fn); } else { fn(); } }
+  function objOpen() {
+    if (typeof indexedDB === 'undefined' || !indexedDB) { objSettle(null, 'no indexedDB'); return; }
+    var req;
+    try { req = indexedDB.open(OBJ_DB, 1); } catch (err) { objSettle(null, err); return; }
+    var timer = setTimeout(function () { objSettle(null, 'open timed out'); }, w.objOpenTimeoutMs);
+    req.onupgradeneeded = function () {
+      var d = req.result;
+      if (!d.objectStoreNames.contains('blobs')) { d.createObjectStore('blobs'); }
+      if (!d.objectStoreNames.contains('meta')) { d.createObjectStore('meta'); }
+    };
+    req.onerror = function () { clearTimeout(timer); objSettle(null, req.error); };
+    req.onsuccess = function () {
+      var d = req.result;
+      try {
+        var keys = d.transaction(['meta'], 'readonly').objectStore('meta').getAllKeys();
+        keys.onsuccess = function () {
+          clearTimeout(timer);
+          var list = keys.result || [];
+          for (var i = 0; i < list.length; i++) { objHave[list[i]] = true; }
+          objSettle(d, null);
+        };
+        keys.onerror = function () { clearTimeout(timer); d.close(); objSettle(null, keys.error); };
+      } catch (err) { clearTimeout(timer); d.close(); objSettle(null, err); }
+    };
+  }
+  function objTx(mode, done, fail) {
+    var tx = objDb.transaction(['blobs', 'meta'], mode);
+    if (done) { tx.addEventListener('complete', done); }
+    if (fail) { tx.addEventListener('abort', fail); tx.addEventListener('error', fail); }
+    return tx;
+  }
+  function toBlob(bytes) { return typeof Blob === 'function' ? new Blob([bytes]) : bytes.slice(); }
+  function asBytes(v) {
+    if (!v) { return Promise.resolve(null); }
+    if (typeof v.arrayBuffer === 'function') { return v.arrayBuffer().then(function (b) { return new Uint8Array(b); }); }
+    if (v.byteLength !== undefined) { return Promise.resolve(new Uint8Array(v.buffer || v, v.byteOffset || 0, v.byteLength)); }
+    return Promise.resolve(null);
+  }
+  /* Resolves true once the object is in gs_objects, false when the write failed. */
+  function objPut(sha, blob, size) {
+    if (objHave[sha]) { return Promise.resolve(true); }
+    if (objWriting[sha]) { return objWriting[sha]; }
+    var p = new Promise(function (resolve) {
+      var fail = function (e) { objFail('store ' + sha, (e && e.target && e.target.error) || 'aborted'); resolve(false); };
+      try {
+        var tx = objTx('readwrite', function () {
+          objHave[sha] = true;
+          w.objStored++;
+          w.objStoredBytes += size;
+          resolve(true);
+        }, fail);
+        tx.objectStore('blobs').put(blob, sha);
+        tx.objectStore('meta').put({ size: size, used: Date.now() }, sha);
+      } catch (err) { fail({ target: { error: err } }); }
+    }).then(function (ok) { delete objWriting[sha]; return ok; });
+    objWriting[sha] = p;
+    return p;
+  }
+  function objGet(sha) {
+    return new Promise(function (resolve) {
+      try {
+        var g = objTx('readonly').objectStore('blobs').get(sha);
+        g.onsuccess = function () { asBytes(g.result).then(resolve, function () { resolve(null); }); };
+        g.onerror = function () { resolve(null); };
+      } catch (err) { resolve(null); }
+    });
+  }
+  function objTouch(sha, size) {
+    try { objTx('readwrite').objectStore('meta').put({ size: size, used: Date.now() }, sha); } catch (err) { /* only the age */ }
+  }
+  function objDelete(sha) {
+    delete objHave[sha];
+    try {
+      var tx = objTx('readwrite');
+      tx.objectStore('blobs').delete(sha);
+      tx.objectStore('meta').delete(sha);
+    } catch (err) { /* stays until the next prune */ }
+  }
+  function objPrune() {
+    var days = w.objCacheMaxAgeDays;
+    if (!(days > 0) || w.objState !== 'ready') { return; }
+    try {
+      var tx = objTx('readwrite');
+      var meta = tx.objectStore('meta');
+      var keys = meta.getAllKeys();
+      var vals = meta.getAll();
+      vals.onsuccess = function () {
+        var cut = Date.now() - days * 86400000;
+        var k = keys.result || [];
+        var v = vals.result || [];
+        for (var i = 0; i < k.length && i < v.length; i++) {
+          if (v[i] && v[i].used < cut && !objWriting[k[i]]) {
+            meta.delete(k[i]);
+            tx.objectStore('blobs').delete(k[i]);
+            delete objHave[k[i]];
+            w.objPruned++;
+          }
+        }
+      };
+    } catch (err) { objFail('prune', err); }
+  }
+  function sha256hex(bytes) {
+    var subtle = typeof crypto !== 'undefined' && crypto && crypto.subtle;
+    if (!subtle) { return Promise.resolve(''); }
+    return subtle.digest('SHA-256', bytes).then(function (buf) {
+      var b = new Uint8Array(buf);
+      var s = '';
+      for (var i = 0; i < b.length; i++) { s += (b[i] < 16 ? '0' : '') + b[i].toString(16); }
+      return s;
+    });
+  }
+  /* The sha256 of an IDBFS path under gs_cloud/objects, or '' (also when gs_objects is not open). */
+  function lazySha(path) {
+    if (w.objState !== 'ready' || typeof path !== 'string') { return ''; }
+    var m = w.idbLazyPattern.exec(path);
+    return m && m[2].slice(0, 2) === m[1] ? m[2] : '';
+  }
+
+  /* Moves one object an older shell stored in FILE_DATA to gs_objects, then deletes it from FILE_DATA. */
+  function migrateOne(path) {
+    var entry = pending[path];
+    if (!entry) { return Promise.resolve(false); }
+    if (entry.promise) { return entry.promise; }
+    entry.promise = new Promise(function (resolve) {
+      var forgetEntry = function () {
+        delete pending[path];
+        if (pendingBySha[entry.sha] === path) { delete pendingBySha[entry.sha]; }
+      };
+      var fail = function (where, err) { objFail(where + ' ' + path, err); forgetEntry(); resolve(false); };
+      var size = 0;
+      var drop = function () {
+        try {
+          var tx = entry.db.transaction([STORE], 'readwrite');
+          var s = tx.objectStore(STORE);
+          idbOrig.del.call(s, path);
+          idbOrig.del.call(s, partRange(path));
+          tx.addEventListener('complete', function () {
+            forgetEntry();
+            hidden[entry.dbName] = Math.max(0, (hidden[entry.dbName] || 0) - 1);
+            w.objHidden = Math.max(0, w.objHidden - 1);
+            w.objMigrated++;
+            w.objMigratedBytes += size;
+            resolve(true);
+          });
+          tx.addEventListener('abort', function () { fail('delete', tx.error || 'aborted'); });
+        } catch (err) { fail('delete', err); }
+      };
+      try {
+        var store = entry.db.transaction([STORE], 'readonly').objectStore(STORE);
+        migrateReading = true;
+        var g;
+        try { g = store.get(path); } finally { migrateReading = false; }
+        g.onsuccess = function () {
+          var v = g.result;
+          var data = v && v.contents;
+          size = data && data.byteLength ? data.byteLength : 0;
+          /* Empty: unreadable, or its parts are gone. gs-cloud downloads it again when it needs it. */
+          if (!size || objHave[entry.sha]) { drop(); return; }
+          objPut(entry.sha, toBlob(data), size).then(function (ok) { if (ok) { drop(); } else { fail('move', w.objError); } });
+        };
+        g.onerror = function () { fail('read', g.error); };
+      } catch (err) { fail('read', err); }
+    });
+    return entry.promise;
+  }
+  function migrateNext() {
+    while (migrateQueue.length && !pending[migrateQueue[0]]) { migrateQueue.shift(); }
+    if (!migrateQueue.length) { migrateScheduled = false; objPrune(); return; }
+    migrateOne(migrateQueue.shift()).then(function () { setTimeout(migrateNext, w.objMigratePauseMs); });
+  }
+  function scheduleMigrate() {
+    if (migrateScheduled || w.objState !== 'ready') { return; }
+    migrateScheduled = true;
+    setTimeout(migrateNext, w.objMigrateDelayMs);
+  }
+
+  /* The object's bytes from gs_objects for a download URL ending in /<aa>/<sha256>, checked against the
+   * hash; null when it is not there or does not match (the download then goes to the network). */
+  function cachedObject(url) {
+    var m = w.objState === 'ready' && typeof url === 'string' ? w.objUrlPattern.exec(url) : null;
+    if (!m || m[2].slice(0, 2) !== m[1]) { return Promise.resolve(null); }
+    var sha = m[2];
+    var ready = objHave[sha] ? Promise.resolve(true) : (pendingBySha[sha] ? migrateOne(pendingBySha[sha]) : null);
+    if (!ready) { w.objCacheMisses++; return Promise.resolve(null); }
+    return ready.then(function () { return objHave[sha] ? objGet(sha) : null; }).then(function (bytes) {
+      if (!bytes) { w.objCacheMisses++; return null; }
+      return sha256hex(bytes).then(function (h) {
+        if (h === sha) { w.objCacheHits++; objTouch(sha, bytes.byteLength); return bytes; }
+        if (h) { w.objCacheBadHash++; objDelete(sha); } else { w.objCacheMisses++; }
+        return null;
+      });
+    }).catch(function () { return null; });
+  }
+
+  /* A request IDBFS can wait on for a write that went to gs_objects; it always succeeds, like FILE_DATA's would. */
+  function sideRequest(store, key, p) {
+    var req = { onsuccess: null, onerror: null, result: undefined, error: null, readyState: 'pending', source: store, transaction: store.transaction };
+    p.then(function () {
+      req.readyState = 'done';
+      req.result = key;
+      if (req.onsuccess) { req.onsuccess({ target: req, preventDefault: function () {} }); }
+    });
+    return req;
+  }
+
   function installIdbfsRemoteCache() {
     if (typeof IDBIndex === 'undefined' || typeof IDBObjectStore === 'undefined' || typeof IDBKeyRange === 'undefined') { return; }
     var origPut = IDBObjectStore.prototype.put;
     var origDelete = IDBObjectStore.prototype.delete;
     var origGet = IDBObjectStore.prototype.get;
     var origKeyCursor = IDBIndex.prototype.openKeyCursor;
+    idbOrig = { put: origPut, del: origDelete, get: origGet };
 
     IDBObjectStore.prototype.put = function (value, key) {
       if (this.name !== STORE || typeof key !== 'string') { return origPut.apply(this, arguments); }
       var data = value && value.contents;
+      var sha = lazySha(key);
+      if (sha && data && data.byteLength !== undefined) {
+        var dbName = this.transaction.db.name;
+        var stamp = value.timestamp;
+        var local = lazyLocal[dbName] = lazyLocal[dbName] || {};
+        local[key] = stamp;
+        var view = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength);
+        var stored = objPut(sha, toBlob(view), view.byteLength).then(function (ok) {
+          /* Not stored: the next save offers it again. */
+          if (!ok && local[key] === stamp) { delete local[key]; }
+        });
+        if (current) { current.tx = this.transaction; current.waits.push(stored); }
+        return sideRequest(this, key, stored);
+      }
       if (data && data.byteLength !== undefined) {
         origDelete.call(this, partRange(key)); // the parts of an earlier, larger version
         var limit = w.idbPartBytes;
@@ -108,6 +375,13 @@
       return req;
     };
     IDBObjectStore.prototype.delete = function (key) {
+      if (this.name === STORE && lazySha(key)) {
+        /* Only a path this page sent to gs_objects is listed, so only one of those is deleted here. The
+         * object stays in gs_objects for other games until objPrune ages it out. */
+        var set = lazyLocal[this.transaction.db.name];
+        if (set) { delete set[key]; }
+        return sideRequest(this, key, Promise.resolve());
+      }
       var req = origDelete.apply(this, arguments);
       if (this.name === STORE && typeof key === 'string') {
         origDelete.call(this, partRange(key));
@@ -121,6 +395,7 @@
       var req = origGet.apply(this, arguments);
       if (this.name !== STORE || typeof key !== 'string') { return req; }
       var store = this;
+      var counted = !migrateReading; // a move to gs_objects is not part of the engine's load
       var fake = { onsuccess: null, onerror: null, result: undefined, error: null, readyState: 'pending', source: store, transaction: store.transaction };
       var succeed = function (result) {
         fake.result = result;
@@ -141,9 +416,11 @@
       };
       req.onsuccess = function () {
         var head = req.result;
-        w.idbReads++;
-        if (head && head.contents && head.contents.byteLength) { w.idbReadBytes += head.contents.byteLength; }
-        if (head && head.parts) { w.idbReadBytes += head.size || 0; }
+        if (counted) {
+          w.idbReads++;
+          if (head && head.contents && head.contents.byteLength) { w.idbReadBytes += head.contents.byteLength; }
+          if (head && head.parts) { w.idbReadBytes += head.size || 0; }
+        }
         if (!head || !head.parts) { succeed(head); return; }
         var all = store.getAll(partRange(key));
         all.onsuccess = function () {
@@ -173,8 +450,9 @@
         return origKeyCursor.apply(this, arguments);
       }
       var index = this;
-      var dbName = index.objectStore.transaction.db.name;
-      var save = { seq: ++w.idbSyncStarted, t0: performance.now(), tx: null };
+      var idb = index.objectStore.transaction.db;
+      var dbName = idb.name;
+      var save = { seq: ++w.idbSyncStarted, t0: performance.now(), tx: null, waits: [] };
       var fake = { onsuccess: null, onerror: null, result: null, readyState: 'pending' };
 
       /* Hands IDBFS one cursor; the last call (cursor null) is where it starts the readwrite reconcile. */
@@ -187,33 +465,51 @@
         finishSave(save);
       }
 
-      function serveKnown(set) {
-        w.idbCacheServed++;
+      /* Hands over a remembered set, then calls then(). Objects this page sent to gs_objects are listed
+       * too, so IDBFS does not put them again; objects in FILE_DATA never are, so it never loads them. */
+      function serveSet(set, then) {
         var paths = Object.keys(set);
         var i = 0;
         var more = true;
         var step = function () { more = true; };
         while (more) {
           more = false;
-          if (i >= paths.length) { deliver(null); return; }
+          if (i >= paths.length) { then(); return; }
           var p = paths[i++];
           deliver({ primaryKey: p, key: set[p], continue: step });
         }
       }
+      function finishListing() { serveSet(lazyLocal[dbName] || {}, function () { deliver(null); }); }
 
       function walk() {
         w.idbWalks++;
         var seen = {};
+        var left = 0;
         var req = origKeyCursor.call(index);
         req.onsuccess = function (event) {
           var cursor = event.target.result;
           if (cursor) {
-            seen[cursor.primaryKey] = cursor.key;
-            deliver(cursor);
+            var path = cursor.primaryKey;
+            var sha = lazySha(path);
+            if (!sha) {
+              seen[path] = cursor.key;
+              deliver(cursor);
+              return;
+            }
+            left++;
+            if (!pending[path]) {
+              pending[path] = { db: idb, dbName: dbName, sha: sha, promise: null };
+              migrateQueue.push(path);
+            }
+            if (!pendingBySha[sha]) { pendingBySha[sha] = path; }
+            cursor.continue();
             return;
           }
           known[dbName] = seen;
-          deliver(null);
+          w.objHidden += left - (hidden[dbName] || 0);
+          hidden[dbName] = left;
+          if (w.objState === 'ready') { scheduleMigrate(); }
+          finishListing();
         };
         req.onerror = function (event) {
           forget(dbName);
@@ -221,34 +517,48 @@
         };
       }
 
-      var set = known[dbName];
-      if (!set) {
-        walk();
-      } else {
+      /* The first listing (the engine's load) waits for gs_objects to open, so it knows what to leave out. */
+      whenObj(function () {
+        var set = known[dbName];
+        if (!set) { walk(); return; }
         var count = index.count(); // the index, not the store: parts have no timestamp and are not files
         count.onsuccess = function () {
           var now = known[dbName];
-          if (now && Object.keys(now).length === count.result) { serveKnown(now); return; }
+          if (now && Object.keys(now).length + (hidden[dbName] || 0) === count.result) {
+            w.idbCacheServed++;
+            serveSet(now, finishListing);
+            return;
+          }
           forget(dbName);
           walk();
         };
-      }
+      });
       return fake;
     };
   }
 
-  /* A save is complete once its reconcile transaction commits, or at once when it had nothing to write. */
+  /* A save is complete once its reconcile transaction commits and its objects are in gs_objects, or at
+   * once when it had nothing to write. */
   function finishSave(save) {
     var done = function () {
       w.idbSyncDone = Math.max(w.idbSyncDone, save.seq);
       w.idbSyncLastMs = Math.round(performance.now() - save.t0);
     };
-    if (!save.tx) { done(); return; }
-    save.tx.addEventListener('complete', done);
+    var settle = function () {
+      if (!save.waits.length) { done(); return; }
+      Promise.all(save.waits).then(done, done);
+    };
+    if (!save.tx) { settle(); return; }
+    save.tx.addEventListener('complete', settle);
     save.tx.addEventListener('abort', function () { w.idbSyncFailed++; });
   }
 
   try { installIdbfsRemoteCache(); } catch (err) { /* the engine's own walk still works */ }
+  if (idbOrig) {
+    try { objOpen(); } catch (err) { objSettle(null, err); }
+  } else {
+    objSettle(null, 'no IDBFS hooks');
+  }
 
   /* When the engine cannot load user:// it prints "IndexedDB not available: " + err.message and keeps user:// in memory
    * only, so nothing saves for the rest of the page. Chrome's DOMException for an aborted transaction or an internal
@@ -407,6 +717,17 @@
     }
     var headers = {};
     try { headers = JSON.parse(headersJson) || {}; } catch (e) { headers = {}; }
+    /* A gs-cloud object already in gs_objects is answered from there as a whole 200 (which replaces any
+     * partial, so a Range header does not matter); gs-cloud checks the hash again before using it. */
+    cachedObject(url).then(function (bytes) {
+      if (f.done) { return; }
+      if (!bytes) { fetchNet(f, finish, url, headers, maxBytes); return; }
+      if (maxBytes > 0 && bytes.byteLength > maxBytes) { finish({ error: 'too_large', status: 200, size: bytes.byteLength }, null); return; }
+      finish({ status: 200, headers: ['content-length: ' + bytes.byteLength, 'x-gs-object-cache: hit'], size: bytes.byteLength }, bytes);
+    });
+    return id;
+  };
+  function fetchNet(f, finish, url, headers, maxBytes) {
     fetch(url, { method: 'GET', headers: headers, signal: f.ctl.signal }).then(function (resp) {
       var list = [];
       resp.headers.forEach(function (v, k) { list.push(k + ': ' + v); });
@@ -426,8 +747,7 @@
     }).catch(function (e) {
       finish({ error: 'network', detail: String(e && e.message || e) }, null);
     });
-    return id;
-  };
+  }
   /* '' while in flight, then the JSON {status, headers, size} or {error, detail}. */
   w.fetchPoll = function (id) {
     var f = fetches[id];

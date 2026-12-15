@@ -3,14 +3,17 @@
 // Checks: the first save walks, later saves are answered from memory with the same set, committed
 // put/delete keep it right, a count() mismatch (another tab) walks again, an abort changes nothing, the saves are
 // numbered, a file over the per-value limit is stored in parts that get() joins again, and a value the
-// browser cannot read loads as an empty file dated 0.
+// browser cannot read loads as an empty file dated 0. gs-cloud objects stay out of the IDBFS store: the
+// load does not list them, saves send them to gs_objects, old copies move there, and downloads are served
+// from it after a hash check.
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = fs.readFileSync(path.join(here, '../addons/gs_core/web/gs_web.js'), 'utf8');
+const src = fs.readFileSync(process.env.GS_WEB_JS || path.join(here, '../addons/gs_core/web/gs_web.js'), 'utf8');
 
 const tick = (fn) => setImmediate(fn);
 class Req { constructor() { this.onsuccess = null; this.onerror = null; this.result = undefined; this.error = null; } }
@@ -69,11 +72,28 @@ const warned = [];
 class FakeTx { constructor() { this.l = {}; } addEventListener(t, f) { (this.l[t] = this.l[t] || []).push(f); } fire(t, e) { (this.l[t] || []).forEach((f) => f(e)); } }
 class IDBFactory { open() { return new FakeTx(); } }
 class IDBDatabase { constructor(name) { this.name = name; } transaction() { return new FakeTx(); } }
-const ctx = { window: {}, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout };
+// gs_objects: a second database with 'blobs' and 'meta'; writes land when the transaction commits.
+const objStores = { blobs: new Map(), meta: new Map() };
+class OTx {
+  constructor() { this.l = { complete: [], abort: [], error: [] }; this.pending = 0; this.ops = []; tick(() => this._end()); }
+  addEventListener(t, f) { this.l[t].push(f); }
+  _req(work) { const r = new Req(); this.pending++; tick(() => { r.result = work(); this.pending--; if (r.onsuccess) r.onsuccess({ target: r }); tick(() => this._end()); }); return r; }
+  _end() { if (this.pending || this.ended) return; this.ended = true; this.ops.forEach((f) => f()); this.l.complete.forEach((f) => f({})); }
+  objectStore(n) {
+    const tx = this; const m = objStores[n];
+    return { put(v, k) { tx.ops.push(() => m.set(k, v)); return tx._req(() => k); }, delete(k) { tx.ops.push(() => m.delete(k)); return tx._req(() => undefined); },
+      get(k) { return tx._req(() => m.get(k)); }, getAll() { return tx._req(() => [...m.values()]); }, getAllKeys() { return tx._req(() => [...m.keys()]); } };
+  }
+}
+const indexedDB = { open() { const r = new Req(); tick(() => { r.result = { objectStoreNames: { contains: () => true }, createObjectStore() {}, transaction: () => new OTx(), close() {} }; r.onsuccess({ target: r }); }); return r; } };
+const fetchCalls = [];
+const fetchMock = async (url) => { fetchCalls.push(url); return { status: 404, headers: new Headers({ 'content-length': '0' }), arrayBuffer: async () => new ArrayBuffer(0) }; };
+const ctx = { window: {}, console: { error() {}, log() {}, warn(m) { warned.push(String(m)); } }, IDBFactory, IDBDatabase, performance, IDBIndex, IDBObjectStore, IDBKeyRange, WeakMap, Date, Object, Math, document: { addEventListener() {} }, navigator: {}, setTimeout, clearTimeout, indexedDB, Blob, crypto, fetch: fetchMock, AbortController };
 ctx.window.addEventListener = () => {};
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
 const w = ctx.window.gsWeb;
+w.objMigrateDelayMs = 150; w.objMigratePauseMs = 1; // the move of old objects starts 150 ms after a listing
 
 // IDBFS, as in Emscripten 4.0.20 (getRemoteSet + reconcile, local -> remote).
 function getRemoteSet(db, cb) {
@@ -174,6 +194,74 @@ check(bad.value && bad.value.contents.length === 0 && bad.value.timestamp.getTim
 check(!bad.txError() && lastReadEvent.prevented && lastReadEvent.stopped, 'and its error is handled, so the transaction does not fail');
 check(w.idbReadFailed === readFailedBefore + 1 && w.idbReadFailedLast.indexOf('/userfs/bad.bin') === 0, 'and it is counted with its path');
 unreadableKeys.clear();
+
+// gs-cloud objects stay out of the IDBFS store, so the engine does not read every game's packs at start.
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const bytesOf = (n, seed) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (i * seed + 11) & 255; return b; };
+const OP = (h) => `/lazy/godot/app_userdata/G/gs_cloud/objects/${h.slice(0, 2)}/${h}`;
+const URL_OF = (h) => `https://cdn.test/g/objects/${h.slice(0, 2)}/${h}`;
+const pause = (ms) => new Promise((res) => setTimeout(res, ms));
+const fetched = async (id) => { for (let i = 0; i < 2000; i++) { const s = w.fetchPoll(id); if (s) return { info: JSON.parse(s), body: w.fetchTake(id) }; await pause(1); } return null; };
+const A = bytesOf(3000, 13); const B = bytesOf(2500, 29); const C = bytesOf(1200, 5);
+const a = sha(A); const b = sha(B); const c = sha(C);
+const IDX = '/lazy/godot/app_userdata/G/gs_cloud/index.json';
+const db2 = { name: '/lazy', data: {}, transaction(stores, mode) { return new Tx(this, mode); } }; // tx.db is the IDBDatabase
+// What an older shell left in FILE_DATA: the index, object A whole, object B as a head plus 3 parts.
+db2.data[IDX] = { timestamp: T(5), mode: 33188, contents: new Uint8Array(40) };
+db2.data[OP(a)] = { timestamp: T(5), mode: 33188, contents: A };
+db2.data[OP(b)] = { timestamp: T(5), mode: 33188, contents: new Uint8Array(0), parts: 3, size: B.length };
+for (let i = 0; i < 3; i++) db2.data[OP(b) + '\u0001' + String(i).padStart(6, '0')] = { part: B.slice(i * 1024, Math.min((i + 1) * 1024, B.length)) };
+await pause(5);
+check(w.objState === 'ready', 'gs_objects opens');
+const readsBefore = w.idbReadBytes;
+const loaded = await new Promise((res) => getRemoteSet(db2, res));
+check(loaded.entries[IDX] && !loaded.entries[OP(a)] && !loaded.entries[OP(b)], 'the load lists the index but not the objects, so the engine does not read them');
+check(w.objHidden === 2, 'the two objects left out are counted');
+const walks2 = w.idbWalks;
+let r2 = await sync(db2, { [IDX]: T(5) });
+check(w.idbWalks === walks2 && !r2.entries[OP(a)], 'the next save is served from memory: the count check allows for the objects left out');
+let got2 = await fetched(w.fetchStart(URL_OF(a), '{}', 0, 0));
+check(got2 && got2.info.status === 200 && got2.info.headers.includes('x-gs-object-cache: hit') && fetchCalls.length === 0, 'downloading an object still in FILE_DATA is served locally, no network');
+check(got2 && got2.body.length === A.length && got2.body.every((x, i) => x === A[i]), 'with its exact bytes');
+await pause(1);
+check(!db2.data[OP(a)] && objStores.blobs.has(a), 'and it moved to gs_objects at once, leaving FILE_DATA');
+await pause(400);
+check(!Object.keys(db2.data).some((k) => k.startsWith(OP(b))) && objStores.blobs.has(b) && w.objMigrated === 2, 'the other old object (parted) moves in the background, head and parts deleted');
+check(Object.keys(db2.data).join() === IDX && w.objHidden === 0, 'FILE_DATA now holds only the index');
+check(w.idbReadBytes === readsBefore + 0, 'moving objects is not counted as the engine reading the store');
+got2 = await fetched(w.fetchStart(URL_OF(b), '{}', 0, 0));
+check(got2 && got2.info.status === 200 && got2.body.length === B.length && got2.body.every((x, i) => x === B[i]) && fetchCalls.length === 0, 'the moved parted object is served whole');
+// The game saves objects it downloaded: they go to gs_objects (once per hash), not FILE_DATA, and are not put again.
+const storedBefore = w.objStored;
+const local2 = { [IDX]: T(5), [OP(a)]: T(6), [OP(c)]: T(6) };
+const walks3 = w.idbWalks;
+await sync(db2, local2, { [OP(a)]: A, [OP(c)]: new Uint8Array(1300).subarray(0, 1200).map((_, i) => C[i]) });
+await pause(5);
+check(Object.keys(db2.data).join() === IDX, 'a save puts no object into FILE_DATA');
+check(objStores.blobs.has(c) && w.objStored === storedBefore + 1, 'the new object is stored in gs_objects, the one already there is not written again');
+check(w.idbSyncDone === w.idbSyncStarted, 'the save completes once gs_objects has the object');
+r2 = await sync(db2, local2);
+check(w.idbWalks === walks3 && r2.entries[OP(a)] && r2.entries[OP(c)].timestamp.getTime() === 6000, 'the next save lists them with their dates, so IDBFS does not put them again');
+delete local2[OP(c)];
+r2 = await sync(db2, local2);
+r2 = await sync(db2, local2);
+check(!r2.entries[OP(c)] && objStores.blobs.has(c), 'a deleted object leaves the listing and stays in gs_objects for other games');
+// A damaged cached object is not served: dropped and downloaded.
+objStores.blobs.set(c, new Blob([new Uint8Array(1200)]));
+got2 = await fetched(w.fetchStart(URL_OF(c), '{}', 0, 0));
+check(got2 && got2.info.status === 404 && fetchCalls.length === 1 && w.objCacheBadHash === 1, 'an object whose hash does not match goes to the network');
+await pause(5);
+check(!objStores.blobs.has(c), 'and is deleted from gs_objects');
+got2 = await fetched(w.fetchStart(URL_OF(sha(bytesOf(9, 3))), '{}', 0, 0));
+check(got2 && fetchCalls.length === 2, 'an object not cached goes to the network');
+got2 = await fetched(w.fetchStart(URL_OF(a), '{}', 0, 100));
+check(got2 && got2.info.error === 'too_large', 'a cached object over max_bytes is refused like a download');
+// Without gs_objects nothing is left out.
+w.objState = 'off';
+const db3 = { name: '/off', data: { [OP(a)]: { timestamp: T(1), mode: 33188, contents: A } } };
+const off = await new Promise((res) => getRemoteSet(db3, res));
+check(off.entries[OP(a)], 'without gs_objects the objects stay in the IDBFS store as before');
+w.objState = 'ready';
 
 // An empty-message DOMException aborts the load's transaction: the engine's line names nothing, the warning names it.
 const loadTx2 = new IDBDatabase('/userfs').transaction(['FILE_DATA'], 'readwrite');
