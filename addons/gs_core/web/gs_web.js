@@ -106,6 +106,8 @@
   w.objError = '';
   w.objHidden = 0; w.objMigrated = 0; w.objMigratedBytes = 0; w.objStored = 0; w.objStoredBytes = 0;
   w.objCacheHits = 0; w.objCacheMisses = 0; w.objCacheBadHash = 0; w.objPruned = 0;
+  /* Saves' object writes: asked for, already held (no write), in flight now, failed. */
+  w.objPutCalls = 0; w.objPutHeld = 0; w.objPutPending = 0; w.objPutFailed = 0;
   var objDb = null;
   var objWaiters = [];
   var objHave = {};          // sha -> true: stored in gs_objects
@@ -170,10 +172,13 @@
   }
   /* Resolves true once the object is in gs_objects, false when the write failed. */
   function objPut(sha, blob, size) {
-    if (objHave[sha]) { return Promise.resolve(true); }
+    w.objPutCalls++;
+    if (objHave[sha]) { w.objPutHeld++; return Promise.resolve(true); }
     if (objWriting[sha]) { return objWriting[sha]; }
+    w.objPutPending++;
     var p = new Promise(function (resolve) {
-      var fail = function (e) { objFail('store ' + sha, (e && e.target && e.target.error) || 'aborted'); resolve(false); };
+      var failed = false;
+      var fail = function (e) { if (failed) { return; } failed = true; w.objPutFailed++; objFail('store ' + sha, (e && e.target && e.target.error) || 'aborted'); resolve(false); };
       try {
         var tx = objTx('readwrite', function () {
           objHave[sha] = true;
@@ -184,7 +189,7 @@
         tx.objectStore('blobs').put(blob, sha);
         tx.objectStore('meta').put({ size: size, used: Date.now() }, sha);
       } catch (err) { fail({ target: { error: err } }); }
-    }).then(function (ok) { delete objWriting[sha]; return ok; });
+    }).then(function (ok) { delete objWriting[sha]; w.objPutPending--; return ok; });
     objWriting[sha] = p;
     return p;
   }
@@ -521,6 +526,7 @@
         };
         req.onerror = function (event) {
           forget(dbName);
+          saveEnded(save.seq); // the save never starts; it must not hold back the ones after it
           if (fake.onerror) { fake.onerror(event); }
         };
       }
@@ -549,8 +555,8 @@
    * once when it had nothing to write. */
   function finishSave(save) {
     var done = function () {
-      w.idbSyncDone = Math.max(w.idbSyncDone, save.seq);
       w.idbSyncLastMs = Math.round(performance.now() - save.t0);
+      saveEnded(save.seq);
     };
     var settle = function () {
       if (!save.waits.length) { done(); return; }
@@ -558,7 +564,17 @@
     };
     if (!save.tx) { settle(); return; }
     save.tx.addEventListener('complete', settle);
-    save.tx.addEventListener('abort', function () { w.idbSyncFailed++; });
+    save.tx.addEventListener('abort', function () { w.idbSyncFailed++; settle(); });
+  }
+  /* idbSyncDone is the highest save number with every save up to it ended. It used to be the highest that
+   * ended: a save with nothing new ends at once (the objects an earlier save is still writing to gs_objects
+   * are already listed), so done reached started while that earlier save's gs_objects writes were still in
+   * flight. The release smoke then closed the page and the browser dropped them: deathrun kept 167 of the
+   * 318 objects its first launch unpacked and fetched the other 169 again (2026-12-15). */
+  var savesEnded = {};
+  function saveEnded(seq) {
+    savesEnded[seq] = true;
+    while (savesEnded[w.idbSyncDone + 1]) { delete savesEnded[w.idbSyncDone + 1]; w.idbSyncDone++; }
   }
 
   try { installIdbfsRemoteCache(); } catch (err) { /* the engine's own walk still works */ }

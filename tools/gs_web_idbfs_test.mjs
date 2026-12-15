@@ -74,11 +74,12 @@ class IDBFactory { open() { return new FakeTx(); } }
 class IDBDatabase { constructor(name) { this.name = name; } transaction() { return new FakeTx(); } }
 // gs_objects: a second database with 'blobs' and 'meta'; writes land when the transaction commits.
 const objStores = { blobs: new Map(), meta: new Map() };
+const objHold = { on: false, waiting: [], release() { this.on = false; const l = this.waiting; this.waiting = []; l.forEach((f) => f()); } }; // a slow gs_objects commit
 class OTx {
   constructor() { this.l = { complete: [], abort: [], error: [] }; this.pending = 0; this.ops = []; tick(() => this._end()); }
   addEventListener(t, f) { this.l[t].push(f); }
   _req(work) { const r = new Req(); this.pending++; tick(() => { r.result = work(); this.pending--; if (r.onsuccess) r.onsuccess({ target: r }); tick(() => this._end()); }); return r; }
-  _end() { if (this.pending || this.ended) return; this.ended = true; this.ops.forEach((f) => f()); this.l.complete.forEach((f) => f({})); }
+  _end() { if (this.pending || this.ended) return; if (objHold.on) { objHold.waiting.push(() => this._end()); return; } this.ended = true; this.ops.forEach((f) => f()); this.l.complete.forEach((f) => f({})); }
   objectStore(n) {
     const tx = this; const m = objStores[n];
     return { put(v, k) { tx.ops.push(() => m.set(k, v)); return tx._req(() => k); }, delete(k) { tx.ops.push(() => m.delete(k)); return tx._req(() => undefined); },
@@ -148,7 +149,7 @@ IDBObjectStore.prototype.put = function (v, k) { this.transaction.fail = true; r
 const walksBefore = w.idbWalks;
 await sync(db, local);
 IDBObjectStore.prototype.put = origPut;
-check(w.idbSyncFailed === 1 && w.idbSyncDone < w.idbSyncStarted, 'an aborted save is counted and not complete');
+check(w.idbSyncFailed === 1 && w.idbSyncDone === w.idbSyncStarted, 'an aborted save is counted as failed and ends, so it does not hold back the saves after it');
 const beforeRetry = { data: { ...db.data } };
 r = await sync(db, local);
 check(w.idbWalks === walksBefore && sameSet(r, beforeRetry), 'an aborted save changed nothing, so the retry is served from memory and matches the store');
@@ -246,6 +247,22 @@ await pause(5);
 check(Object.keys(db2.data).join() === IDX, 'a save puts no object into FILE_DATA');
 check(objStores.blobs.has(c) && w.objStored === storedBefore + 1, 'the new object is stored in gs_objects, the one already there is not written again');
 check(w.idbSyncDone === w.idbSyncStarted, 'the save completes once gs_objects has the object');
+// A save whose objects are still being written to gs_objects is not done because a later, empty save ended first
+// (deathrun lost 169 of 318 objects to that when the page closed, 2026-12-15).
+const SLOW = bytesOf(1700, 41); const dsha = sha(SLOW);
+const localD = { ...local2, [OP(dsha)]: T(7) };
+const putsBefore = w.objPutCalls;
+objHold.on = true;
+const slow = sync(db2, localD, { [OP(dsha)]: SLOW });
+await pause(5);
+const slowSeq = w.idbSyncStarted;
+await sync(db2, localD);
+await pause(5);
+check(w.objPutCalls === putsBefore + 1 && w.objPutPending === 1, 'the object write is counted while it is in flight');
+check(w.idbSyncStarted === slowSeq + 1 && w.idbSyncDone === slowSeq - 1, 'a later empty save does not mark the slow one done (done ' + w.idbSyncDone + ', started ' + w.idbSyncStarted + ')');
+objHold.release();
+await slow; await pause(5);
+check(objStores.blobs.has(dsha) && w.objPutPending === 0 && w.idbSyncDone === w.idbSyncStarted, 'both are done once gs_objects commits');
 r2 = await sync(db2, local2);
 check(w.idbWalks === walks3 && r2.entries[OP(a)] && r2.entries[OP(c)].timestamp.getTime() === 6000, 'the next save lists them with their dates, so IDBFS does not put them again');
 delete local2[OP(c)];
