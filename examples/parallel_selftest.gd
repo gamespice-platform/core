@@ -4,7 +4,7 @@ extends Node
 ## that ran inline would pass equality), and [member GSParallel.verify] catches an order-dependent task. Three ERROR lines from the verify section are expected.
 
 const SECTIONS := 4
-const CHECKS := 18
+const CHECKS := 19
 
 var _passed := 0
 var _failed := 0
