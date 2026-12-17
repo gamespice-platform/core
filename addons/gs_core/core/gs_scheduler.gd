@@ -96,7 +96,7 @@ func _resolved_thread_count() -> int:
 	if cap < 0:
 		GSLog.error("scheduler", "auto_thread_max %d is negative; use 0 for no cap (using 4)" % cap)
 		cap = 4
-	var cores := maxi(1, OS.get_processor_count() - 1)
+	var cores := maxi(1, GSParallel.cores() - 1)
 	return cores if cap == 0 else mini(cores, cap)
 
 

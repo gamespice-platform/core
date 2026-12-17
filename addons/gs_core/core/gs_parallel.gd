@@ -31,14 +31,23 @@ static var verify_failures: int = 0
 static var verify_runs: int = 0
 
 static var _env_read: bool = false
+static var _cores: int = 0
 static var _stats: Dictionary = {}
+
+
+## The processor count, read from the OS once: OS.get_processor_count() re-reads /sys on Linux every call (0.23 ms a tick when a
+## server asked twice a tick).
+static func cores() -> int:
+	if _cores == 0:
+		_cores = maxi(1, OS.get_processor_count())
+	return _cores
 
 
 ## Whether a [method run] can use the worker pool. Off on web even with threads: waiting for
 ## a group task would block the page's main thread, which the browser forbids.
 static func available() -> bool:
 	return GSPlatform.has_threads() and not GSPlatform.is_web() \
-		and OS.get_processor_count() > 1
+		and cores() > 1
 
 
 ## The worker count [param workers] means here: 0 when [method available] is false or
@@ -48,7 +57,7 @@ static func resolve_workers(workers: int) -> int:
 	if workers == 0 or not available():
 		return 0
 	if workers < 0:
-		var cores := maxi(1, OS.get_processor_count() - 1)
+		var cores := maxi(1, cores() - 1)
 		return cores if auto_max == 0 else mini(cores, auto_max)
 	return workers
 
@@ -150,7 +159,7 @@ static func reset_stats() -> void:
 static func describe() -> Dictionary:
 	var out := {
 		"available": available(),
-		"cores": OS.get_processor_count(),
+		"cores": cores(),
 		"verify": verify,
 		"verify_failures": verify_failures,
 	}

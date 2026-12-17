@@ -47,6 +47,7 @@ func _test_resolve() -> void:
 	var available := GSParallel.available()
 	_line("  (pool %s, %d cores)" % ["available" if available else "unavailable", OS.get_processor_count()])
 	_check(GSParallel.resolve_workers(0) == 0, "0 is off")
+	_check(GSParallel.cores() == maxi(1, OS.get_processor_count()) and GSParallel.cores() == GSParallel.cores(), "cores() is the OS count, read once")
 	var auto := GSParallel.resolve_workers(-1)
 	_check(auto == 0 if not available else (auto >= 1 and auto <= GSParallel.AUTO_MAX),
 		"-1 is the cores less one, at least 1 and at most AUTO_MAX (%d)" % auto)
