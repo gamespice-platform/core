@@ -635,6 +635,12 @@ func _test_audio_mute() -> void:
 	var gate := _make()
 	await _frames(1)
 	_check(AudioServer.is_bus_mute(0) and gate.is_audio_muted(), "muted while the gate is closed (initial)")
+	# A mixer applying the sliders unmuted Master under the cover: gunshots played while loading.
+	gate.hold(&"mixer", "x")
+	AudioServer.set_bus_mute(0, false)
+	await _frames(2)
+	_check(AudioServer.is_bus_mute(0) and GSLoadGate.master_mute_held(), "something unmuting Master while closed is undone")
+	gate.release(&"mixer")
 	gate.hold(&"map", "x")
 	gate.release(&"map")
 	await _frames(60)

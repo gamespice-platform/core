@@ -178,3 +178,39 @@ var _audio_muted := false
 # Gates holding the Master mute (several in one process), and the mute state before the first one.
 static var _mute_holders: int = 0
 static var _mute_prior: bool = false
+
+
+## True while this gate holds the Master bus muted.
+func is_audio_muted() -> bool:
+	return _audio_muted
+
+
+## True while any gate holds the Master bus muted. A mixer pushing the sliders onto the buses asks this and leaves Master's mute alone
+## (it unmuted Master under the cover, so gunshots and footsteps played while loading).
+static func master_mute_held() -> bool:
+	return _mute_holders > 0
+
+
+## Puts the mute back when something unmuted Master while this gate is still closed.
+func _keep_audio_muted() -> void:
+	if _audio_muted and not AudioServer.is_bus_mute(0):
+		AudioServer.set_bus_mute(0, true)
+
+
+func _mute_audio() -> void:
+	if _audio_muted or not mute_audio or not is_inside_tree():
+		return
+	_audio_muted = true
+	if _mute_holders == 0:
+		_mute_prior = AudioServer.is_bus_mute(0)
+		AudioServer.set_bus_mute(0, true)
+	_mute_holders += 1
+
+
+func _unmute_audio() -> void:
+	if not _audio_muted:
+		return
+	_audio_muted = false
+	_mute_holders -= 1
+	if _mute_holders == 0:
+		AudioServer.set_bus_mute(0, _mute_prior)

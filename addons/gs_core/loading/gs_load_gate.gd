@@ -82,30 +82,6 @@ func _exit_tree() -> void:
 	_unmute_audio()
 
 
-## True while this gate holds the Master bus muted.
-func is_audio_muted() -> bool:
-	return _audio_muted
-
-
-func _mute_audio() -> void:
-	if _audio_muted or not mute_audio or not is_inside_tree():
-		return
-	_audio_muted = true
-	if _mute_holders == 0:
-		_mute_prior = AudioServer.is_bus_mute(0)
-		AudioServer.set_bus_mute(0, true)
-	_mute_holders += 1
-
-
-func _unmute_audio() -> void:
-	if not _audio_muted:
-		return
-	_audio_muted = false
-	_mute_holders -= 1
-	if _mute_holders == 0:
-		AudioServer.set_bus_mute(0, _mute_prior)
-
-
 func _find_host() -> Object:
 	var n := get_parent()
 	while n != null:
@@ -405,6 +381,7 @@ func _close() -> void:
 
 func _process(_delta: float) -> void:
 	if _state != State.OPEN:
+		_keep_audio_muted()
 		_follow_progress()
 	match _state:
 		State.CLOSED:
