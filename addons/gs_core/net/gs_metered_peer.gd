@@ -39,6 +39,15 @@ var remote_at_ms: int = 0
 ## When the transport last flushed after [method request_flush_stamp], in [method Time.get_ticks_usec]; 0 until then.
 var flush_usec: int = 0
 
+## A gap between two polls this long is this process's own stall (a map build in one frame), not the link's. See [method _forgive_stall].
+const STALL_MS := 2000
+
+## How long after a stall the transport's ordinary timeouts stay lifted, so the acknowledgements that waited can be read.
+var stall_recovery_ms: int = 10000
+
+var _polled_at_ms := 0
+var _lifted_until_ms := 0
+
 var _queue: Array[Dictionary] = []
 var _flush_wanted := false
 var _current: Dictionary = {}
@@ -214,9 +223,29 @@ static func _grow(a: PackedInt64Array, i: int) -> PackedInt64Array:
 
 
 
+## Lifts a client's timeouts for the poll after a stall. ENet checks them BEFORE it reads the socket, so a client frozen longer
+## than its limit with one reliable packet in flight left the server although the acknowledgement was waiting.
+func _forgive_stall() -> void:
+	var now := Time.get_ticks_msec()
+	var gap := now - _polled_at_ms if _polled_at_ms > 0 else 0
+	_polled_at_ms = now
+	if gap < STALL_MS and (_lifted_until_ms == 0 or now < _lifted_until_ms):
+		return
+	_lifted_until_ms = now + stall_recovery_ms if gap >= STALL_MS else 0
+
+	# The status first: a closed peer has no id to ask for.
+	if inner.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or inner.get_unique_id() == 1:
+		return
+	var usual: Vector3i = inner.get_meta(GSTransport.PEER_TIMEOUT_META, Vector3i.ZERO)
+	var link := get_peer(1)
+	if link != null and usual != Vector3i.ZERO:
+		GSTransportENet.configure_timeout(link, usual, gap + stall_recovery_ms if _lifted_until_ms > 0 else 0)
+
+
 func _poll() -> void:
 	if _closed or inner == null:
 		return
+	_forgive_stall()
 	inner.poll()
 	if _flush_wanted:
 		_flush_wanted = false

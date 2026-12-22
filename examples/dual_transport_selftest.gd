@@ -3,8 +3,8 @@ extends "dual_transport/selftest_base.gd"
 ## Exercises [GSTransportDual]: a WebSocket and an ENet client on one server, a query datagram on the same UDP port, and the routing between them.
 ## Real loopback sockets and peers: the point is the seam between two engine peers, and a mock would only test the mock.
 
-const SECTIONS := 14
-const CHECKS := 95
+const SECTIONS := 15
+const CHECKS := 98
 
 func _ready() -> void:
 	GSLog.set_level(GSLog.Level.DEBUG if OS.get_environment("DUAL_DEBUG") != "" else GSLog.Level.ERROR)
@@ -31,6 +31,7 @@ func _run() -> void:
 	await _test_enet_port_busy_degrades()
 	await _test_enet_server_bandwidth()
 	await _test_enet_peer_timeout()
+	await _test_frozen_client()
 	await _test_shutdown_reaches_enet()
 	await _test_tls_hello_screened()
 	await _test_plain_http_screened()
@@ -618,3 +619,14 @@ func _test_shutdown_reaches_enet() -> void:
 	var took := Time.get_ticks_msec() - started
 	_check(gone and took < 1000, "and learns the server closed in %d ms, not at its peer timeout" % took)
 	client.close()
+
+
+func _test_frozen_client() -> void:
+	_section("A client that froze longer than ENet's limit is still connected")
+	var bare := _frozen_client(PORT + 70, false)
+	_check(not bare[0], "armed: without the meter the freeze drops it")
+	await get_tree().process_frame
+	var metered := _frozen_client(PORT + 71, true)
+	_check(metered[0], "behind the meter it stays")
+	_check(metered[1], "and the usual limit is back: a server that goes quiet is still noticed")
+	await get_tree().process_frame

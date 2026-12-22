@@ -73,6 +73,50 @@ func _quiet_client(server_transport: GSTransportENet, port: int) -> Array:
 	return [lost[0], ("dropped" if lost[0] else "still connected, backlog in %.1f s" % (back_in / 1000.0)), got, sent]
 
 
+## A client that sent a reliable packet and then ran no frame for three seconds, with ENet's limit at two, while the server
+## went on acknowledging. Returns [still connected after the freeze, then dropped once the server really goes quiet].
+func _frozen_client(port: int, metered: bool) -> Array:
+	var server_t := GSTransportENet.new()
+	server_t.peer_timeout_min_ms = 60000
+	server_t.peer_timeout_max_ms = 60000
+	var made := server_t.create_server(port, "127.0.0.1")
+	if not made.ok:
+		return [false, false]
+	var server := made.value as MultiplayerPeer
+	var client_t := GSTransportENet.new()
+	client_t.peer_timeout_min_ms = 2000
+	client_t.peer_timeout_max_ms = 2000
+	var client := client_t.create_client("127.0.0.1", port).value as MultiplayerPeer
+	if metered:
+		client = GSMeteredPeer.wrap(client)
+		(client as GSMeteredPeer).stall_recovery_ms = 500
+	var both := func(ms: int, with_server: bool, with_client: bool) -> void:
+		var end := Time.get_ticks_msec() + ms
+		while Time.get_ticks_msec() < end:
+			if with_server:
+				server.poll()
+			if with_client and client.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
+				client.poll()
+			OS.delay_msec(5)
+	both.call(1000, true, true)
+
+	# Polled once more, so the packet has left and is waiting for its acknowledgement.
+	client.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	client.put_packet(PackedByteArray([1]))
+	client.poll()
+	both.call(3000, true, false)
+	both.call(1000, true, true)
+	var kept := client.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+	if kept:
+		client.put_packet(PackedByteArray([2]))
+		both.call(5000, false, true)
+	var dropped := client.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED
+	client.close()
+	server.close()
+	return [kept, dropped]
+
+
 # Helpers
 
 func _poll_all() -> void:

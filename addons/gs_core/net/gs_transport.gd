@@ -24,6 +24,9 @@ enum Channel {
 ## Total channels every transport allocates.
 const CHANNEL_COUNT := 4
 
+## Meta on a [MultiplayerPeer]: the timeouts its transport gave each link, as Vector3i(limit, min_ms, max_ms).
+const PEER_TIMEOUT_META := &"gs_peer_timeout"
+
 @export_group("Identity")
 
 ## Human-readable name for logs and the `status` command.

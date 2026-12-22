@@ -208,6 +208,13 @@ func _apply_timeouts_on_connect(peer: Object) -> void:
 		[packet_throttle_interval_ms, packet_throttle_acceleration, packet_throttle_deceleration]))
 
 
+## Gives one [ENetPacketPeer] its timeouts, Vector3i(limit, min_ms, max_ms), with [param extra_ms] more on both times.
+## By name: a build without ENet has no such class. Runs when a peer connects and after a stall, never per poll.
+static func configure_timeout(packet_peer: Object, usual: Vector3i, extra_ms: int = 0) -> void:
+	if packet_peer.has_method("set_timeout"):
+		packet_peer.call("set_timeout", usual.x, usual.y + extra_ms, usual.z + extra_ms)
+
+
 static func _set_peer_timeout(id: int, peer_ref: WeakRef, limit: int, low: int, high: int,
 		throttle: Array = []) -> void:
 	var peer: Object = peer_ref.get_ref()
@@ -215,8 +222,11 @@ static func _set_peer_timeout(id: int, peer_ref: WeakRef, limit: int, low: int, 
 		return
 
 	var packet_peer: Object = peer.call("get_peer", id)
-	if packet_peer != null and packet_peer.has_method("set_timeout"):
-		packet_peer.call("set_timeout", limit, low, high)
+	if packet_peer != null:
+		# ENet cannot say what it was given, and [GSMeteredPeer] has to put it back after a stall.
+		var usual := Vector3i(limit, low, high)
+		peer.set_meta(PEER_TIMEOUT_META, usual)
+		configure_timeout(packet_peer, usual)
 
 	# See packet_throttle_deceleration. ENet sends it to the far end as well.
 	if packet_peer != null and throttle.size() == 3 and packet_peer.has_method("throttle_configure"):
