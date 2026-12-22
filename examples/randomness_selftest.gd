@@ -6,7 +6,7 @@ extends Node
 ## CHECKS is the guard the section counter cannot be: a script error aborts a test, not
 ## the run, and a section that already announced itself still counts. A total does fire.
 const SECTIONS := 10
-const CHECKS := 94
+const CHECKS := 95
 
 var _passed := 0
 var _failed := 0
