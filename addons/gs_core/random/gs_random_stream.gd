@@ -22,6 +22,9 @@ var _counter: int = 0
 var _gauss_spare: float = 0.0
 var _gauss_has_spare: bool = false
 
+## gs-sim's GSSimRandom when the library is loaded; [method mix4] runs it instead of the script.
+static var _native_mix: Object = null
+
 
 func _init(p_seed: int = 0, p_name: StringName = &"") -> void:
 	_name = p_name
@@ -313,6 +316,15 @@ func _to_string() -> String:
 ## Mixes four integers into one well-distributed value. Pure, allocates nothing.
 ## Same finaliser as [method _mix], folded with the gamma between inputs: bare xor collides when two swap.
 static func mix4(a: int, b: int, c: int, d: int) -> int:
+	if _native_mix == null and ClassDB.class_exists(&"GSSimRandom"):
+		_native_mix = ClassDB.instantiate(&"GSSimRandom")
+	if _native_mix != null:
+		return _native_mix.call(&"mix4", a, b, c, d)  # perf-lint: allow dynamic_call optional gs-sim class, no static type without the library
+	return _mix4_script(a, b, c, d)
+
+
+## [method mix4] without gs-sim, and the spec the native one is held to.
+static func _mix4_script(a: int, b: int, c: int, d: int) -> int:
 	var x := _mix(a)
 	x = _mix(x ^ (b + _GAMMA))
 	x = _mix(x ^ (c + _GAMMA))

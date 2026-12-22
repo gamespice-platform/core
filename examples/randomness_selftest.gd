@@ -242,6 +242,12 @@ func _test_inlined_draws_match_reference() -> void:
 	_check(bad_unit == 0, "unit_at() equals the reference (%d off)" % bad_unit)
 	_check(bad_next == 0, "next_unit() equals the reference walk (%d off)" % bad_next)
 	_check(bad_from == 0 and GSRandomStream._mix(-5) == _ref_mix(-5), "unit_from() and _mix() equal the reference (%d off)" % bad_from)
+	var bad_mix4 := 0
+	for k in keys:
+		for n in 200:
+			if GSRandomStream.mix4(k, n, -n, k ^ n) != GSRandomStream._mix4_script(k, n, -n, k ^ n):
+				bad_mix4 += 1
+	_check(bad_mix4 == 0, "mix4() (native when gs-sim is present) equals the script (%d off)" % bad_mix4)
 
 
 func _test_indexed_purity() -> void:
