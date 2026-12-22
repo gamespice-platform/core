@@ -100,3 +100,4 @@ A pack says what it needs at its root: `{"format": 1, "addons": {"gs_net": 3}}`.
 - 65: GSWeb.object_store_ready, object_held, held_object_count, drop_object, clear_objects (ask the page's gs_objects lazy store: a held object has no file under user:// but loads without a download).
 - 66: GSParallel.cores(): the processor count read from the OS once (OS.get_processor_count() re-reads /sys every call); available(), resolve_workers() and the scheduler use it.
 - 67: GSLoadGate.master_mute_held() (static): true while any loading gate holds the Master bus muted, so a mixer applying the sliders leaves Master's mute alone; the gate also puts the mute back if something lifts it while closed.
+- 68: GSNativeHooks (`overridden`, `overrides`): whether a game's subclass overrides a method a Rust twin replaces, so the addon keeps that object on its GDScript path and logs why once.

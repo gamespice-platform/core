@@ -25,6 +25,15 @@ assert(r.status != GSNativeParity.FAIL, r.first)
 
 Use seeded random inputs plus the edge cases (empty, one element, the largest), and `GSNativeParity.bench(fn, inputs)` for the before and after microseconds a commit message quotes.
 
+**A game's override wins.** Games extend the addons in GDScript, so a twin that replaces methods a game may override asks first, once per object, and stays in script when one is overridden (logged once, naming the methods):
+
+```gdscript
+if GSNativeHooks.overridden(self, GSHumanoidCarryPose, ["step", "fired"], "carry eases"):
+	return null  # the script path, which calls the override
+```
+
+Methods the twin does not replace need no check, and signals, exported settings and resources keep working on both paths. Say in the addon's docs which methods put an object back on the script path.
+
 **Skips are visible.** With the class absent `compare` returns `skipped`, so the suite passes on a machine without the library and says the native half did not run. On a machine that must have it (CI after `ci/install.sh`) set `GS_NATIVE_REQUIRED=1`: a skip then fails.
 
 **Where the code goes.** The kernel in a pure crate under gs-sim's `rust/crates` (plain arrays in and out, covered by `cargo test`), engine types only in `gs-sim-gdext`, a row in gs-sim's `GSSim.MODULES` and `docs/design.md`, and the parity suite beside the script original.
