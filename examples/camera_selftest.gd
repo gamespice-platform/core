@@ -4,8 +4,8 @@ extends Node3D
 ## Every "never inside" check is armed: the same path is first flown with no probe and must put the camera inside geometry on many frames,
 ## else a path that never nears a wall passes for the one reason it could not fail.
 
-const SECTIONS := 13
-const CHECKS := 80
+const SECTIONS := 14
+const CHECKS := 82
 
 const WORLD := 1
 const PEOPLE := 2
@@ -35,6 +35,7 @@ func _run() -> void:
 	await _test_boom_excludes_its_body()
 	await _test_fade()
 	_test_fade_without_colliders()
+	preload("camera_crowd_checks.gd").new().run(self)
 	_test_clip_view()
 	_test_check_helper()
 	await _test_render_warmup()
@@ -336,9 +337,8 @@ func _test_fade() -> void:
 	_check(fade.faded_count() == 0, "with nothing left faded")
 
 	camera.queue_free()
-	focus.queue_free()
-	between.queue_free()
-	aside.queue_free()
+	for node: Node in [focus, between, aside]:
+		node.queue_free()
 
 
 func _test_fade_without_colliders() -> void:

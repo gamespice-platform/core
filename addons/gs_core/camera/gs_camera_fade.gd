@@ -4,6 +4,15 @@ extends Node
 ## a capsule to the focus sets [member faded]. Faded, not collided with, so a bot behind the player cannot pull the camera in.
 ## Fades every [GeometryInstance3D] under the hit body (or [member root_fn]'s), skipping any [Camera3D] subtree.
 
+## Test [member bodies_fn]'s characters in GameSpice Sim when it is loaded. Read when a fade is made.
+static var native := true
+const CROWD_CLASS := &"GSSimCameraCrowd"
+## The methods a subclass may override that the native test does not call.
+const HOOKS: PackedStringArray = ["_analytic"]
+var _crowd: RefCounted = null
+## This frame's [member bodies_fn], in an untyped list: the library takes no typed one.
+var _bodies: Array = []  # perf-lint: allow untyped_array the game's own mix of nodes
+
 ## Layers whose bodies fade: characters, never the level.
 @export_flags_3d_physics var collision_mask: int = 0
 
@@ -48,6 +57,8 @@ var _line_shape: CapsuleShape3D = null
 func _init() -> void:
 	# After the camera has been placed for the frame, whatever placed it.
 	process_priority = 1000
+	if native and ClassDB.class_exists(CROWD_CLASS) and not GSNativeHooks.overridden(self, GSCameraFade, HOOKS, "camera fade"):
+		_crowd = ClassDB.instantiate(CROWD_CLASS)
 
 
 func add_excluded_object(rid: RID) -> void:
@@ -108,7 +119,10 @@ func update(camera_position: Vector3, focus_position: Vector3, delta: float) -> 
 				wanted[collider] = faded
 
 	if bodies_fn.is_valid():
-		_analytic(camera_position, focus_position, wanted)
+		if _crowd != null:
+			_analytic_native(camera_position, focus_position, wanted)
+		else:
+			_analytic(camera_position, focus_position, wanted)
 
 	if wanted.is_empty() and _fading.is_empty():
 		return 0
@@ -136,6 +150,18 @@ func release() -> void:
 
 func _exit_tree() -> void:
 	release()
+
+
+## [method _analytic] in one native call for the whole crowd.
+func _analytic_native(camera_position: Vector3, focus_position: Vector3, wanted: Dictionary) -> void:  # perf-lint: allow untyped_array the script test's own table
+	var offset := focus_position - camera_position
+	var length := offset.length() - focus_clearance
+	var line := line_radius if length > line_radius * 2.0 else -1.0
+	_bodies.assign(bodies_fn.call())  # perf-lint: allow all the game's own callable, once a frame
+	var hits: PackedInt32Array = _crowd.call(&"hits", _bodies, camera_position,  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		camera_position + offset.normalized() * maxf(length, 0.0), near, line, body_radius, body_height)
+	for hit in hits:
+		wanted[_bodies[hit >> 1]] = 1.0 if hit & 1 != 0 else faded
 
 
 ## The same two tests against upright capsules, for characters with no collider.
