@@ -3,8 +3,8 @@ extends "dual_transport/selftest_base.gd"
 ## Exercises [GSTransportDual]: a WebSocket and an ENet client on one server, a query datagram on the same UDP port, and the routing between them.
 ## Real loopback sockets and peers: the point is the seam between two engine peers, and a mock would only test the mock.
 
-const SECTIONS := 15
-const CHECKS := 98
+const SECTIONS := 16
+const CHECKS := 100
 
 func _ready() -> void:
 	GSLog.set_level(GSLog.Level.DEBUG if OS.get_environment("DUAL_DEBUG") != "" else GSLog.Level.ERROR)
@@ -35,6 +35,7 @@ func _run() -> void:
 	await _test_shutdown_reaches_enet()
 	await _test_tls_hello_screened()
 	await _test_plain_http_screened()
+	await _test_late_handshake()
 
 	if _server != null:
 		_server.close()
@@ -630,3 +631,33 @@ func _test_frozen_client() -> void:
 	_check(metered[0], "behind the meter it stays")
 	_check(metered[1], "and the usual limit is back: a server that goes quiet is still noticed")
 	await get_tree().process_frame
+
+
+func _test_late_handshake() -> void:
+	_section("A WebSocket client waits out a server that is busy for longer than the handshake timeout")
+	var short := await _late_handshake(PORT + 80, 1.0)
+	_check(not short, "armed: a client with a 1 s connect timeout gives up on a server silent for 1.5 s")
+	var patient := await _late_handshake(PORT + 81, 8.0)
+	_check(patient, "with a longer connect timeout than its handshake timeout it gets in")
+
+
+## Whether a client connects to a server that is not polled for its first 1.5 s.
+func _late_handshake(port: int, connect_timeout: float) -> bool:
+	var t := GSTransportWebSocket.new()
+	t.handshake_timeout_sec = 0.5
+	t.connect_timeout_sec = connect_timeout
+	var server := t.create_server(port, "127.0.0.1").value as MultiplayerPeer
+	var client := t.create_client("127.0.0.1", port).value as MultiplayerPeer
+	var started := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - started < 1500:
+		client.poll()
+		await get_tree().process_frame
+	while Time.get_ticks_msec() - started < 4000 \
+			and client.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING:
+		server.poll()
+		client.poll()
+		await get_tree().process_frame
+	var joined := client.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	client.close()
+	server.close()
+	return joined

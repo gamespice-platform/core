@@ -33,7 +33,7 @@ extends GSTransport
 ## Doubles as a version gate: an incompatible client is refused at the handshake instead of desynchronising later.
 @export var handshake_protocols: PackedStringArray = PackedStringArray(["gs.v1"])
 
-## Seconds to complete the WebSocket handshake.
+## Seconds a server gives a caller to complete the WebSocket handshake. A client waits the longer of this and [member GSTransport.connect_timeout_sec].
 @export_range(0.5, 60.0, 0.5) var handshake_timeout_sec: float = 5.0
 
 @export_group("Buffers")
@@ -107,6 +107,9 @@ func _create_client(address: String, port: int) -> GSResult:
 
 	var peer := WebSocketMultiplayerPeer.new()
 	_configure(peer)
+	# The engine drops a connecting client after handshake_timeout. A server busy loading
+	# answers late, and a client is owed connect_timeout_sec, as an ENet one is.
+	peer.handshake_timeout = maxf(handshake_timeout_sec, connect_timeout_sec)
 
 	var tls := _build_client_tls()
 
