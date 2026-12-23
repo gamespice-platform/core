@@ -407,23 +407,32 @@ func _build() -> void:
 	_place()
 	_panel.custom_minimum_size = Vector2(320, 0)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.06, 0.08, 0.82)
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(10)
+	style.bg_color = Color(0.055, 0.062, 0.078, 0.92)
+	style.set_corner_radius_all(10)
+	style.set_border_width_all(1)
+	style.border_color = Color(1, 1, 1, 0.09)
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.shadow_size = 12
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
 	_panel.add_theme_stylebox_override("panel", style)
 	add_child(_panel)
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override("separation", 5)
+	box.add_theme_constant_override("separation", 7)
 	_panel.add_child(box)
-	_status = _label(box, 15, Color(0.88, 0.9, 0.94))
+	_status = _label(box, 14, Color(0.93, 0.95, 0.98))
 	_bar = ProgressBar.new()
-	_bar.custom_minimum_size = Vector2(0, 8)
+	_bar.custom_minimum_size = Vector2(0, GSLoadingCover.BAR_HEIGHT)
+	_bar.add_theme_stylebox_override("background", GSLoadingCover.bar_box(Color(1, 1, 1, 0.08)))
+	_bar.add_theme_stylebox_override("fill", GSLoadingCover.bar_box(Color(0.36, 0.78, 1.0)))
 	_bar.show_percentage = false
 	_bar.max_value = 100.0
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_bar)
-	_detail = _label(box, 13, Color(0.7, 0.74, 0.8))
+	_detail = _label(box, 12, Color(0.62, 0.67, 0.75))
 	_warning = _label(box, 13, Color(1.0, 0.8, 0.35))
 	_error_label = _label(box, 13, Color(1.0, 0.5, 0.45))
 	_button = Button.new()
@@ -444,6 +453,9 @@ func _label(parent: Node, size: int, color: Color) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
+	var face := GSLoadingCover.ui_font(500)
+	if face != null:
+		l.add_theme_font_override("font", face)
 	parent.add_child(l)
 	return l
 
