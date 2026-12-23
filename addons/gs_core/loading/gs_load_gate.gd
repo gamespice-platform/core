@@ -404,11 +404,11 @@ func _process(_delta: float) -> void:
 				_open()
 
 
-## Whether the held steps have run out of time: [member timeout_sec] after the closing or the last
-## [method advance], never more than [member timeout_ceiling_sec] (0 = none) after the closing.
+## Whether the held steps have run out of time: [member timeout_sec] after the closing, the last
+## [method advance] or the last bytes of a download ([method GSLoadProgress.note_arrival]), never more than [member timeout_ceiling_sec] (0 = none) after the closing.
 func _past_timeout() -> bool:
 	var now := Time.get_ticks_msec()
-	if now - maxi(_closed_msec, _advanced_msec) > int(timeout_sec * 1000.0):
+	if now - maxi(_closed_msec, maxi(_advanced_msec, GSLoadProgress.arrived_msec())) > int(timeout_sec * 1000.0):
 		return true
 	return timeout_ceiling_sec > 0.0 and now - _closed_msec > int(maxf(timeout_ceiling_sec, timeout_sec) * 1000.0)
 

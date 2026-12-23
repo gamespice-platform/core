@@ -220,6 +220,8 @@ func _watch_stall(req: HTTPRequest, url: String, token: int) -> void:
 		var got: int = req.get_downloaded_bytes()
 		var status: int = req.get_http_client_status()
 		var now: int = Time.get_ticks_msec()
+		if got > maxi(last_bytes, 0):
+			GSLoadProgress.note_arrival()
 		if got != last_bytes or status != last_status:
 			last_bytes = got
 			last_status = status

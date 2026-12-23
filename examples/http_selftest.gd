@@ -12,7 +12,7 @@ const PORT_LAST := 28330
 const BODY := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\
 abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-const CHECKS := 71
+const CHECKS := 73
 
 ## The scratch directory. Removed at the start of every run and at the end.
 const SCRATCH := "user://http_selftest"
@@ -266,9 +266,12 @@ func _test_stall() -> void:
 	_http.timeout_sec = 30.0
 	_mode = "stall"
 	var dest := _scratch("stalled.bin")
+	GSLoadProgress.reset()
 	var t0 := Time.get_ticks_msec()
 	var res := await _http.download_to_file(_url(), dest)
 	var took := Time.get_ticks_msec() - t0
+	_check(GSLoadProgress.arrived_msec() >= t0, "the bytes that did arrive were noted for a loading gate")
+	_check(Time.get_ticks_msec() - GSLoadProgress.arrived_msec() >= 400, "and not the silence after them")
 	_check(not res.ok, "fails instead of waiting out the 30 s total timeout")
 	_check(took < 5000, "within a few stall windows", "%d ms" % took)
 	if not res.ok:

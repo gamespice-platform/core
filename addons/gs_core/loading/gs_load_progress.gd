@@ -34,6 +34,7 @@ static var _total := PackedInt64Array()
 static var _at := PackedInt64Array()
 static var _custom := {}
 static var _serial := 0
+static var _arrived_msec := 0
 
 
 ## [param stage] has [param done] of [param total] steps behind it (any unit: items, frames; bytes for [constant DOWNLOAD]).
@@ -60,6 +61,17 @@ static func report(stage: StringName, done: int, total: int) -> void:
 ## Ends [param stage]: it no longer drives the bar.
 static func finish(stage: StringName) -> void:
 	report(stage, 0, 0)
+
+
+## Says bytes of a content download just arrived ([GSHttp]'s stall watchdog calls it, about once a second): a closed
+## [GSLoadGate] counts its timeout from here, so a big map on a slow line is slow, not stuck.
+static func note_arrival() -> void:
+	_arrived_msec = Time.get_ticks_msec()
+
+
+## When [method note_arrival] was last called ([method Time.get_ticks_msec]), 0 = never.
+static func arrived_msec() -> int:
+	return _arrived_msec
 
 
 ## Rises on every [method report] and [method finish]; a consumer rebuilds its line only when it changed.
@@ -141,6 +153,7 @@ static func reset() -> void:
 	_total.clear()
 	_at.clear()
 	_custom.clear()
+	_arrived_msec = 0
 	_serial += 1
 
 

@@ -49,6 +49,27 @@ func test_advance() -> void:
 	t._drop(gate)
 
 
+## A map still downloading holds the cover past the timeout, and one whose bytes stopped does not.
+func test_arrival() -> void:
+	t._section("a download whose bytes arrive is slow, not stuck")
+	var gate: GSLoadGate = t._make()
+	gate.timeout_sec = 1.0
+	gate.timeout_ceiling_sec = 30.0
+	gate.hold(&"map", "Loading the map")
+	t._records.clear()
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2000:
+		GSLoadProgress.note_arrival()
+		await t.get_tree().process_frame
+	t._check(not gate.is_open() and gate_errors().is_empty(), "bytes arriving, it stays closed past its timeout")
+	t0 = Time.get_ticks_msec()
+	var opened := await opens(gate, 15000, &"")
+	t._check(opened and Time.get_ticks_msec() - t0 >= 900, "and gives up its timeout after the last byte")
+	t._check(gate_errors().size() == 1, "with the timeout's error", str(gate_errors().size()))
+	t._drop(gate)
+	GSLoadProgress.reset()
+
+
 ## Frames until [param gate] opens or [param msec] pass, advancing [param advancing] each frame.
 func opens(gate: GSLoadGate, msec: int, advancing: StringName) -> bool:
 	var t0 := Time.get_ticks_msec()

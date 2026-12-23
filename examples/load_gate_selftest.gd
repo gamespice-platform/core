@@ -2,8 +2,8 @@ extends Node
 
 ## Exercises [GSLoadGate] and [GSLoadingCover]: holds, predicates, the timeout warning, freezing and settling under the cover, closing again, the camera requirement and warm-up, a host claiming the cover, the older shells' root signal.
 
-const SECTIONS := 18
-const CHECKS := 167
+const SECTIONS := 19
+const CHECKS := 170
 
 var _passed := 0
 var _failed := 0
@@ -48,6 +48,7 @@ func _run() -> void:
 	var timeouts := preload("res://examples/load_gate_timeout_checks.gd").new(self)
 	await timeouts.test_timeout()
 	await timeouts.test_advance()
+	await timeouts.test_arrival()
 	await _test_freeze()
 	await _test_settle()
 	await _test_settle_by_position()

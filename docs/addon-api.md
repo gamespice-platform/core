@@ -102,3 +102,4 @@ A pack says what it needs at its root: `{"format": 1, "addons": {"gs_net": 3}}`.
 - 67: GSLoadGate.master_mute_held() (static): true while any loading gate holds the Master bus muted, so a mixer applying the sliders leaves Master's mute alone; the gate also puts the mute back if something lifts it while closed.
 - 68: GSNativeHooks (`overridden`, `overrides`): whether a game's subclass overrides a method a Rust twin replaces, so the addon keeps that object on its GDScript path and logs why once.
 - 69: GSCameraFade tests `bodies_fn`'s characters in GameSpice Sim (`GSCameraFade.native` off for the script; a subclass's own `_analytic` keeps the script).
+- 70: GSLoadProgress.note_arrival() / arrived_msec(): GSHttp's stall watchdog (`stall_timeout_sec` > 0) says when a download's bytes arrive, and a closed GSLoadGate counts `timeout_sec` from there, up to `timeout_ceiling_sec`.
