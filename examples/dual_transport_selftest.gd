@@ -3,8 +3,8 @@ extends "dual_transport/selftest_base.gd"
 ## Exercises [GSTransportDual]: a WebSocket and an ENet client on one server, a query datagram on the same UDP port, and the routing between them.
 ## Real loopback sockets and peers: the point is the seam between two engine peers, and a mock would only test the mock.
 
-const SECTIONS := 16
-const CHECKS := 100
+const SECTIONS := 17
+const CHECKS := 104
 
 func _ready() -> void:
 	GSLog.set_level(GSLog.Level.DEBUG if OS.get_environment("DUAL_DEBUG") != "" else GSLog.Level.ERROR)
@@ -35,6 +35,7 @@ func _run() -> void:
 	await _test_shutdown_reaches_enet()
 	await _test_tls_hello_screened()
 	await _test_plain_http_screened()
+	await _test_proxy_address()
 	await _test_late_handshake()
 
 	if _server != null:

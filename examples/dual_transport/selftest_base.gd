@@ -375,6 +375,40 @@ func _test_plain_http_screened() -> void:
 	OS.remove_logger(logger)
 
 
+## A proxy on this machine names the client in X-Real-IP. Armed: with the option off the same request is 127.0.0.1.
+func _test_proxy_address() -> void:
+	_section("A WebSocket client behind a proxy on this machine is known by its own address")
+	var seen: Array[String] = []
+	for trusted: bool in [true, false]:
+		var port := PORT + (62 if trusted else 63)
+		var t := GSTransportDual.new()
+		t.trust_proxy_address = trusted
+		var made := t.create_server(port, "127.0.0.1")
+		var server := made.value as GSDualPeer if made.ok else null
+		if server == null or server.screen == null:
+			_check(false, "a screened server listens")
+			return
+		server.peer_connected.connect(func(id: int) -> void: seen.append(server.get_peer_address(id)))
+		var want := seen.size() + 1
+		var request := "GET /game HTTP/1.1\r\nHost: x\r\nX-Real-IP: 203.0.113.7\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" + _KEY
+		request += "Sec-WebSocket-Protocol: gs.v1\r\nSec-WebSocket-Version: 13\r\n\r\n"
+		await _raw_request(server, port, request.to_utf8_buffer())
+		var deadline := Time.get_ticks_msec() + 2000
+		while Time.get_ticks_msec() < deadline and seen.size() < want:
+			server.poll()
+			await get_tree().process_frame
+		for held: Dictionary in server.peer_connected.get_connections():
+			server.peer_connected.disconnect(held["callable"])
+		server.close()
+	_check(seen == (["203.0.113.7", "127.0.0.1"] as Array[String]), "on: the proxy's X-Real-IP; off: the proxy itself (%s)" % [seen])
+
+	var screen := GSTcpScreen.new()
+	screen.trust_proxy_address = true
+	_check(screen._client_address("198.51.100.4", "GET / HTTP/1.1\r\nX-Real-IP: 203.0.113.7") == "198.51.100.4", "a client from another machine cannot name its own")
+	_check(screen._client_address("127.0.0.1", "GET / HTTP/1.1\r\nX-Real-IP: 203.0.113.7\r\nx-real-ip: 203.0.113.8") == "127.0.0.1", "two headers are not believed")
+	_check(screen._client_address("127.0.0.1", "GET / HTTP/1.1\r\nX-Real-IP: nobody") == "127.0.0.1", "nor one that is not an address")
+
+
 ## Sends [param bytes] and returns what the server wrote back before closing or
 ## [param limit_ms] passed.
 func _raw_request(server: GSDualPeer, port: int, bytes: PackedByteArray, limit_ms: int = 3000, second: PackedByteArray = PackedByteArray()) -> String:

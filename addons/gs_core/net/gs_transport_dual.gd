@@ -23,6 +23,10 @@ enum TlsHelloScreen { AUTO = 0, ON = 1, OFF = 2 }
 ## also behind a proxy; never when the server terminates TLS.
 @export_enum("Auto", "On", "Off") var tls_hello_screen: int = TlsHelloScreen.AUTO
 
+## Whether a WebSocket client that arrives through a reverse proxy on this machine is known by the address in the proxy's
+## X-Real-IP header, not 127.0.0.1. Needs the screen, and a proxy that overwrites the header.
+@export var trust_proxy_address: bool = false
+
 ## Sub-transport for browsers. Created with defaults if unset.
 @export var websocket: GSTransportWebSocket = null
 
@@ -152,6 +156,7 @@ func _build_screened_websocket(ws_t: GSTransportWebSocket, port: int, bind_addre
 	var tcp_screen := GSTcpScreen.new()
 	tcp_screen.first_byte_timeout_sec = ws_t.handshake_timeout_sec
 	tcp_screen.max_links = maxi(64, max_clients * 2)
+	tcp_screen.trust_proxy_address = trust_proxy_address
 	var opened := tcp_screen.open(port, bind_address, 0)
 	if not opened.ok:
 		return opened

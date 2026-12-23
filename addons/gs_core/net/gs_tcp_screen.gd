@@ -15,6 +15,8 @@ const TLS_HANDSHAKE := 0x16
 ## cannot pin memory.
 const MAX_HEADER_BYTES := 4096
 const HEADER_END := "\r\n\r\n"
+## The request header a reverse proxy names its client in, lower case.
+const PROXY_ADDRESS_HEADER := "x-real-ip"
 
 ## Seconds a connection may stay silent before its first byte. Same default as the
 ## WebSocket handshake timeout, which governs it from there on.
@@ -22,6 +24,10 @@ var first_byte_timeout_sec: float = 5.0
 
 ## Most connections at once, waiting or relayed. Bounds the sockets a flood can open.
 var max_links: int = 256
+
+## Whether a connection from this machine is a reverse proxy whose [constant PROXY_ADDRESS_HEADER] names the real client.
+## Off by default: a proxy that passes a client's own header on would let that client pick its address.
+var trust_proxy_address: bool = false
 
 ## Bytes held for one direction of one link before that side stops being read.
 var max_buffered: int = 1 << 18
@@ -251,7 +257,7 @@ func _judge(outer: StreamPeerTCP, buf: PackedByteArray) -> bool:
 	if end + HEADER_END.length() > MAX_HEADER_BYTES:
 		_refuse_http(outer, buf, "431 Request Header Fields Too Large")
 	elif _is_websocket_handshake(head.substr(0, end)):
-		_open_link(outer, buf)
+		_open_link(outer, buf, _client_address(outer.get_connected_host(), head.substr(0, end)))
 	else:
 		_refuse_http(outer, buf, "426 Upgrade Required")
 	return true
@@ -281,6 +287,22 @@ func _is_websocket_handshake(head: String) -> bool:
 	)
 
 
+## The address a handshake is from: [param host], or the one a trusted proxy on this machine names. A missing, repeated or
+## malformed header leaves it at [param host].
+func _client_address(host: String, head: String) -> String:
+	if not trust_proxy_address or not (host == "::1" or host.trim_prefix("::ffff:").begins_with("127.")):
+		return host
+	var named := ""
+	for line in head.split("\r\n"):
+		var colon := line.find(":")
+		if colon <= 0 or line.substr(0, colon).strip_edges().to_lower() != PROXY_ADDRESS_HEADER:
+			continue
+		if named != "":
+			return host
+		named = line.substr(colon + 1).strip_edges()
+	return named if named.is_valid_ip_address() else host
+
+
 func _refuse_http(outer: StreamPeerTCP, request: PackedByteArray, status: String) -> void:
 	_refused += 1
 	_refused_http += 1
@@ -300,7 +322,7 @@ func _refuse_http(outer: StreamPeerTCP, request: PackedByteArray, status: String
 	outer.disconnect_from_host()
 
 
-func _open_link(outer: StreamPeerTCP, first: PackedByteArray) -> void:
+func _open_link(outer: StreamPeerTCP, first: PackedByteArray, address: String) -> void:
 	var inner := StreamPeerTCP.new()
 	var err := inner.connect_to_host("127.0.0.1", _inner_port)
 	if err != OK:
@@ -316,7 +338,7 @@ func _open_link(outer: StreamPeerTCP, first: PackedByteArray) -> void:
 		"inner": inner,
 		"to_inner": first,
 		"to_outer": PackedByteArray(),
-		"ip": outer.get_connected_host(),
+		"ip": address,
 		"port": outer.get_connected_port(),
 		"inner_port": inner.get_local_port(),
 	}
