@@ -31,11 +31,10 @@ func _initialize() -> void:
 		if p == (get_script() as Script).resource_path:
 			continue
 		var s = ResourceLoader.load(p, "Script", ResourceLoader.CACHE_MODE_IGNORE)
-		# Typed, so the call binds to the engine's GDScript.reload(). An untyped s.reload()
-		# is looked up in the script's own methods first: a script that declares, or
-		# inherits, a non-static reload() (GameSpice Vote's sources do) errors there instead.
+		# Typed to bind the engine's reload(), not a script's own (GameSpice Vote's sources have one).
+		# keep_state: an autoload already has an instance, and reload() refuses one with instances.
 		var gd := s as GDScript
-		if s == null or (gd != null and gd.reload() != OK):
+		if s == null or (gd != null and gd.reload(true) != OK):
 			printerr("PARSE_FAIL ", p)
 			bad += 1
 	printerr("PARSE_END")
