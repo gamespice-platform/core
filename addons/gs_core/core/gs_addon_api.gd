@@ -43,6 +43,10 @@ static var _levels_cache: Dictionary = {}
 ## mounted pack, and a mounted pack is never taken away again.
 static var _installed: Dictionary = {}
 
+## Addon -> the LEVEL its own script declares, for callers that ask every frame. Only a declared level is
+## kept, for the reason [member _levels_cache] keeps only a found one.
+static var _build_levels: Dictionary = {}
+
 
 
 ## Whether an addon is in this build at all, by folder (present in exports too).
@@ -90,9 +94,15 @@ func oldest_of(addon: String) -> int:
 
 ## What the addon's own source says, ignoring [member overrides].
 static func build_level(addon: String) -> int:
+	if _build_levels.has(addon):
+		return _build_levels[addon]
 	if not installed(addon):
 		return 0
-	return int(_declared(addon).get("LEVEL", BASELINE))
+	var declared := _declared(addon)
+	if not declared.has("LEVEL"):
+		return BASELINE
+	_build_levels[addon] = int(declared["LEVEL"])
+	return _build_levels[addon]
 
 
 static func build_oldest(addon: String) -> int:
