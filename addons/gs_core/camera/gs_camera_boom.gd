@@ -9,6 +9,7 @@ extends Node3D
 @export var spring_length: float = 3.0:
 	set(value):
 		spring_length = maxf(value, 0.0)
+		_rest()
 
 ## The camera's radius: how far from any surface it stays.
 @export var margin: float = 0.2:
@@ -46,11 +47,14 @@ func _init() -> void:
 	probe.radius = margin
 	probe.collision_mask = collision_mask
 	process_priority = 900
+	if probe.is_free:
+		child_entered_tree.connect(_rest.unbind(1))
 
 
 func _enter_tree() -> void:
 	probe.world = get_world_3d()
 	probe.reset()
+	_rest()
 
 
 ## Never stop against this body (the player the boom hangs off).
@@ -66,7 +70,6 @@ func clear_excluded_objects() -> void:
 	probe.clear_excluded_objects()
 
 
-## Excludes every collision object from here up to the root: the body a rig hangs off,
 ## Excludes every collision object from here up to the root: the body a rig hangs off, walked
 ## rather than handed over, for a rig built before its body is known.
 func exclude_ancestors() -> void:
@@ -117,25 +120,16 @@ func place(delta: float) -> void:
 	if probe.world == null:
 		probe.world = get_world_3d()
 
-	var pivot := global_position
-	var wanted := wanted_global()
+	_length = probe.place(self, wanted_global(), delta)
 
-	if pivot.distance_to(wanted) < 0.0001:
-		_length = 0.0
-		_set_children(Vector3.ZERO)
+
+## With no library to place them each frame, the children stand where the camera would be with nothing in the way.
+func _rest() -> void:
+	if probe == null or not probe.is_free or not is_inside_tree():
 		return
-
-	var got := probe.resolve(pivot, wanted, delta)
-	_length = pivot.distance_to(got)
-	_set_children(global_transform.affine_inverse() * got)
-
-
-func _set_children(at: Vector3) -> void:
 	for child in get_children():
-		var node := child as Node3D
-
-		if node != null:
-			node.position = at
+		if child is Node3D:
+			(child as Node3D).position = to_local(wanted_global())
 
 
 func describe() -> Dictionary:

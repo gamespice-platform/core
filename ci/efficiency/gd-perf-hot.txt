@@ -31,5 +31,6 @@ addons/gs_core/profile/gs_space_query.gd
 addons/gs_core/random/gs_random_manager.gd
 addons/gs_core/random/gs_random_schedule.gd
 addons/gs_core/random/gs_random_stream.gd
+# `_rest` places a camera boom's children once, where GameSpice Sim is not loaded.
 # Setup, per-connection and stats/report paths; per-packet and per-tick code stays hot.
-cold+: ^(open|add_handler|transport_stats|peer_counts|get_peer_address|get_peer_port|remote_for_relay_port|_relay_for|_close_relay|_enet_remote|note_remote|take|take_events|take_queries|describe|summary|report|dump|to_dict|from_dict)$
+cold+: ^(open|add_handler|transport_stats|peer_counts|get_peer_address|get_peer_port|remote_for_relay_port|_relay_for|_close_relay|_enet_remote|note_remote|take|take_events|take_queries|describe|summary|report|dump|to_dict|from_dict|_rest)$

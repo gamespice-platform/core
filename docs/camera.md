@@ -26,7 +26,9 @@ Only an obstacle that appears faster than the look-ahead (a door slamming behind
 
 A camera that stopped against every body would pull into the player's head each time a bot walked behind them, and a crowd would pin it there. `GSCameraFade` sits under the camera and runs two tests a frame: a sphere of `near` (0.25 m) at the camera, where any body is hidden outright (transparency 1: "a face fills the screen"; small enough that a player standing shoulder to shoulder with you does not vanish), and in third person a capsule along the line to `focus`, stopped short of it so the watched body is never on it, where a body goes to `faded` (0.7: you still want to know somebody is standing there). What fades is every `GeometryInstance3D` under the hit body (or under what `root_fn` names), skipping any `Camera3D` subtree, because a first-person camera parented to a body carries that body's view model. Put the mask on character layers only, never the level. Characters that are not in the physics space at all (a game that collides players analytically, remote figures with no collider on a client) are handed over by `bodies_fn` and tested as upright capsules of `body_radius` and `body_height` on their origins.
 
-With GameSpice Sim loaded that crowd test is one native call (`GSCameraFade.native` turns it off). Extending it: `bodies_fn`, `root_fn`, `focus` and the exported sizes work the same on both sides, and a subclass that overrides `_analytic` keeps its own test in script, logged once.
+## GameSpice Sim does the work
+
+The probe, the boom's frame and the fade are one native call each a frame (`GSSimCameraProbe`, `GSSimCameraFade`, GameSpice Sim API 211), and there is no script version. The settings, `bodies_fn`, `root_fn` and `focus` are read each frame, a probe that overrides `resolve` is called by the boom, and a fade that overrides `_analytic` is called with the bodies so far (`super()` is the stock test). Without the library, which includes a web build exported with a plain template, the camera goes where it was asked to, through walls (`GSCameraProbe.is_free`), nobody fades, and each is logged once.
 
 ## The check, armed
 

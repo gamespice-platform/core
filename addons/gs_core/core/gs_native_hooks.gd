@@ -8,6 +8,19 @@ const CHANNEL := "native"
 
 ## Script instance id to the hooks it overrides, per base class name. A script's methods do not change while it is loaded.
 static var _found: Dictionary[String, PackedStringArray] = {}
+## The classes already reported missing.
+static var _missing: Dictionary[StringName, bool] = {}
+
+
+## A new [param native_class] of GameSpice Sim, or null where the library is not loaded, logged once with what does not
+## work then: for a system that has no script version.
+static func make(native_class: StringName, without: String) -> RefCounted:
+	if ClassDB.class_exists(native_class):
+		return ClassDB.instantiate(native_class) as RefCounted
+	if not _missing.has(native_class):
+		_missing[native_class] = true
+		GSLog.warn(CHANNEL, "GameSpice Sim is not loaded or too old: %s" % without, {"class": native_class})
+	return null
 
 
 ## Whether [param owner]'s script, a subclass of [param base], overrides one of [param hooks]. Logged once per script,

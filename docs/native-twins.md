@@ -34,6 +34,8 @@ if GSNativeHooks.overridden(self, GSHumanoidCarryPose, ["step", "fired"], "carry
 
 Methods the twin does not replace need no check, and signals, exported settings and resources keep working on both paths. Say in the addon's docs which methods put an object back on the script path.
 
+**No script version.** Code that runs every tick or frame is written in Rust alone, and an old fallback goes when its code moves. Such a system makes its object with `GSNativeHooks.make(&"GSSimCameraFade", "characters at the camera do not fade")`: null without the library, logged once with what is missing. A method a game overrides is then called from Rust instead of putting the object back on script (the camera probe and fade do this).
+
 **Skips are visible.** With the class absent `compare` returns `skipped`, so the suite passes on a machine without the library and says the native half did not run. On a machine that must have it (CI after `ci/install.sh`) set `GS_NATIVE_REQUIRED=1`: a skip then fails.
 
 **Where the code goes.** The kernel in a pure crate under gs-sim's `rust/crates` (plain arrays in and out, covered by `cargo test`), engine types only in `gs-sim-gdext`, a row in gs-sim's `GSSim.MODULES` and `docs/design.md`, and the parity suite beside the script original.
