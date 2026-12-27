@@ -74,6 +74,7 @@ func _ready() -> void:
 	await GSShotGate.wait_lifted(get_tree(), null, 15.0, 0.25, 1.0, false)
 	_check("hide_busy=false leaves it", not GSBusyIndicator.capture_suppressed)
 	await _live_play_checks()
+	await _progress_stage_checks()
 	print("%d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 or _passed < 19 else 0)
 
@@ -103,6 +104,22 @@ func _live_play_checks() -> void:
 	_check("no tail toast after a background download in play", not live.is_showing())
 	gate.free()
 	live.queue_free()
+
+
+func _progress_stage_checks() -> void:
+	var one := GSBusyIndicator.new()
+	add_child(one)
+	var bar := one.find_children("*", "ProgressBar", true, false)[0] as ProgressBar
+	GSLoadProgress.report(&"selftest", 0, 1)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("a one-step stage moves the bar instead of an empty 0 of 1", one.is_showing() and bar.indeterminate)
+	GSLoadProgress.report(&"selftest", 1, 4)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("a counted stage fills the bar", not bar.indeterminate and is_equal_approx(bar.value / bar.max_value, 0.25))
+	GSLoadProgress.finish(&"selftest")
+	one.queue_free()
 
 
 func _check(what: String, ok: bool) -> void:

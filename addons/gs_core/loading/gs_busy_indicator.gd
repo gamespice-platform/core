@@ -325,7 +325,9 @@ func _follow_progress() -> void:
 	if serial == _progress_serial and _sources.has(PROGRESS_SOURCE):
 		return
 	_progress_serial = serial
-	begin(PROGRESS_SOURCE, GSLoadProgress.text(), GSLoadProgress.fraction(), GSLoadProgress.detail())
+	# One step has nothing to count (a pack mount is a single engine call): a moving bar, not an empty "0 of 1".
+	var countable := GSLoadProgress.total() != 1
+	begin(PROGRESS_SOURCE, GSLoadProgress.text(), GSLoadProgress.fraction() if countable else -1.0, GSLoadProgress.detail() if countable else "")
 
 
 func _top() -> Dictionary:
