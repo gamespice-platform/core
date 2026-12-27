@@ -13,3 +13,5 @@
 | [gs-profile-split.md](gs-profile-split.md) | Done at API level 22: the profile classes moved to the GameSpice Profile addon, class names kept; what was skipped and why |
 | [profile.md](profile.md) | `profile/`: `GSHitchLog`, naming a lag spike from the frame split and counters |
 | [native-twins.md](native-twins.md) | `GSNativeParity`: shipping a native twin behind a script original, the parity suite, skips and `GS_NATIVE_REQUIRED` |
+
+- [item-settings.md](item-settings.md): settings on workshop items.
