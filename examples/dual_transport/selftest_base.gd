@@ -9,7 +9,7 @@ var _failed := 0
 var _section_count := 0
 
 var _transport: GSTransportDual = null
-var _server: GSDualPeer = null
+var _server: Object = null
 var _ws: MultiplayerPeer = null
 var _en: MultiplayerPeer = null
 var _connected_ids: Array[int] = []
@@ -89,7 +89,7 @@ func _frozen_client(port: int, metered: bool) -> Array:
 	var client := client_t.create_client("127.0.0.1", port).value as MultiplayerPeer
 	if metered:
 		client = GSMeteredPeer.wrap(client)
-		(client as GSMeteredPeer).stall_recovery_ms = 500
+		GSMeteredPeer.of(client).stall_recovery_ms = 500
 	var both := func(ms: int, with_server: bool, with_client: bool) -> void:
 		var end := Time.get_ticks_msec() + ms
 		while Time.get_ticks_msec() < end:
@@ -158,7 +158,7 @@ func _test_tls_hello_screened() -> void:
 	var t := GSTransportDual.new()
 	t.tls_hello_screen = GSTransportDual.TlsHelloScreen.ON
 	var made := t.create_server(port, "127.0.0.1")
-	var server := made.value as GSDualPeer if made.ok else null
+	var server: Object = made.value if made.ok else null
 	_check(server != null and server.screen != null, "on: a dual server listens with its TCP port screened")
 	if server == null or server.screen == null:
 		return
@@ -197,7 +197,7 @@ func _test_tls_hello_screened() -> void:
 	await _tls_control_checks(port)
 
 
-func _tls_relay_checks(server: GSDualPeer, ws: MultiplayerPeer, id: int) -> void:
+func _tls_relay_checks(server: Object, ws: MultiplayerPeer, id: int) -> void:
 	var deadline := 0
 	server.set_target_peer(id)
 	server.put_packet("down".to_utf8_buffer())
@@ -256,7 +256,7 @@ func _tls_control_checks(port: int) -> void:
 	var plain_t := GSTransportDual.new()
 	plain_t.tls_hello_screen = GSTransportDual.TlsHelloScreen.OFF
 	var plain_made := plain_t.create_server(port + 1, "127.0.0.1")
-	var plain := plain_made.value as GSDualPeer if plain_made.ok else null
+	var plain: Object = plain_made.value if plain_made.ok else null
 	_check(plain != null and plain.screen == null, "off: no screen")
 	if plain == null:
 		return
@@ -268,11 +268,11 @@ func _tls_control_checks(port: int) -> void:
 func _tls_auto_checks(port: int) -> void:
 	var auto_made := GSTransportDual.new().create_server(port, "127.0.0.1")
 	_check(
-		auto_made.ok and (auto_made.value as GSDualPeer).screen != null,
+		auto_made.ok and (auto_made.value as Object).screen != null,
 		"auto: a loopback listener (behind a TLS terminator) is screened too, a proxied scanner reaches it"
 	)
 	if auto_made.ok:
-		(auto_made.value as GSDualPeer).close()
+		(auto_made.value as Object).close()
 	_check(
 		GSTransportDual.is_loopback_bind("127.0.0.1") and GSTransportDual.is_loopback_bind("::1")
 			and not GSTransportDual.is_loopback_bind("") and not GSTransportDual.is_loopback_bind("*")
@@ -314,7 +314,7 @@ func _test_plain_http_screened() -> void:
 	var t := GSTransportDual.new()
 	t.tls_hello_screen = GSTransportDual.TlsHelloScreen.ON
 	var made := t.create_server(port, "127.0.0.1")
-	var server := made.value as GSDualPeer if made.ok else null
+	var server: Object = made.value if made.ok else null
 	_check(server != null and server.screen != null, "on: screened server listens")
 	if server == null or server.screen == null:
 		OS.remove_logger(logger)
@@ -364,7 +364,7 @@ func _test_plain_http_screened() -> void:
 	var off_t := GSTransportDual.new()
 	off_t.tls_hello_screen = GSTransportDual.TlsHelloScreen.OFF
 	var off_made := off_t.create_server(port + 1, "127.0.0.1")
-	var off := off_made.value as GSDualPeer if off_made.ok else null
+	var off: Object = off_made.value if off_made.ok else null
 	_check(off != null and off.screen == null, "off: no screen")
 	if off != null:
 		await _raw_request(off, port + 1, scan.to_utf8_buffer(), 1500)
@@ -384,7 +384,7 @@ func _test_proxy_address() -> void:
 		var t := GSTransportDual.new()
 		t.trust_proxy_address = trusted
 		var made := t.create_server(port, "127.0.0.1")
-		var server := made.value as GSDualPeer if made.ok else null
+		var server: Object = made.value if made.ok else null
 		if server == null or server.screen == null:
 			_check(false, "a screened server listens")
 			return
@@ -404,14 +404,14 @@ func _test_proxy_address() -> void:
 
 	var screen := GSTcpScreen.new()
 	screen.trust_proxy_address = true
-	_check(screen._client_address("198.51.100.4", "GET / HTTP/1.1\r\nX-Real-IP: 203.0.113.7") == "198.51.100.4", "a client from another machine cannot name its own")
-	_check(screen._client_address("127.0.0.1", "GET / HTTP/1.1\r\nX-Real-IP: 203.0.113.7\r\nx-real-ip: 203.0.113.8") == "127.0.0.1", "two headers are not believed")
-	_check(screen._client_address("127.0.0.1", "GET / HTTP/1.1\r\nX-Real-IP: nobody") == "127.0.0.1", "nor one that is not an address")
+	_check(screen.client_address("198.51.100.4", "GET / HTTP/1.1\r\nX-Real-IP: 203.0.113.7") == "198.51.100.4", "a client from another machine cannot name its own")
+	_check(screen.client_address("127.0.0.1", "GET / HTTP/1.1\r\nX-Real-IP: 203.0.113.7\r\nx-real-ip: 203.0.113.8") == "127.0.0.1", "two headers are not believed")
+	_check(screen.client_address("127.0.0.1", "GET / HTTP/1.1\r\nX-Real-IP: nobody") == "127.0.0.1", "nor one that is not an address")
 
 
 ## Sends [param bytes] and returns what the server wrote back before closing or
 ## [param limit_ms] passed.
-func _raw_request(server: GSDualPeer, port: int, bytes: PackedByteArray, limit_ms: int = 3000, second: PackedByteArray = PackedByteArray()) -> String:
+func _raw_request(server: Object, port: int, bytes: PackedByteArray, limit_ms: int = 3000, second: PackedByteArray = PackedByteArray()) -> String:
 	var tcp := StreamPeerTCP.new()
 	tcp.connect_to_host("127.0.0.1", port)
 	var deadline := Time.get_ticks_msec() + 2000
@@ -447,7 +447,7 @@ func _raw_request(server: GSDualPeer, port: int, bytes: PackedByteArray, limit_m
 
 ## Sends a TLS handshake record's first bytes and returns how long the server took to close
 ## the connection, or -1 when it was still open after [param limit_ms].
-func _raw_hello_closed_ms(server: GSDualPeer, port: int, limit_ms: int = 3000) -> int:
+func _raw_hello_closed_ms(server: Object, port: int, limit_ms: int = 3000) -> int:
 	var tcp := StreamPeerTCP.new()
 	tcp.connect_to_host("127.0.0.1", port)
 	var deadline := Time.get_ticks_msec() + 2000

@@ -1,89 +1,151 @@
 class_name GSMeteredPeer
-extends MultiplayerPeerExtension
+extends RefCounted
 
-## Any [MultiplayerPeer], counted: payload bytes and packets each way per channel, plus [method transport_stats]. A wrapper because ENet keeps
-## totals and WebSocket none; totals, never rates. Packets are queued on [method _poll] like [GSDualPeer]; no ENet identifier is named.
+## What a client's transport has carried: payload bytes and packets each way per channel, plus [method transport_stats]. A view of
+## [code]GSSimMeteredPeer[/code] (GameSpice Sim), the [MultiplayerPeer] that [method wrap] puts around any other and that counts, queues
+## and forgives a freeze with no script in a packet's way. Totals, never rates. A view made with [method new] holds numbers of its own.
 
-## The peer underneath. Everything is forwarded to it.
-var inner: MultiplayerPeer = null
+const NATIVE := &"GSSimMeteredPeer"
 
-var bytes_in: int = 0
-var bytes_out: int = 0
-var packets_in: int = 0
-var packets_out: int = 0
+## The native peer, or a Dictionary of the same names for a view of no peer.
+var _m: Variant
+
+## The peer underneath.
+var inner: MultiplayerPeer:
+	get:
+		return _m.inner
+
+var bytes_in: int:
+	get:
+		return _m.bytes_in
+	set(value):
+		_m.bytes_in = value
+
+var bytes_out: int:
+	get:
+		return _m.bytes_out
+	set(value):
+		_m.bytes_out = value
+
+var packets_in: int:
+	get:
+		return _m.packets_in
+	set(value):
+		_m.packets_in = value
+
+var packets_out: int:
+	get:
+		return _m.packets_out
+	set(value):
+		_m.packets_out = value
 
 ## Indexed by channel number. Grown on demand, so a game that sends on channel 6 is counted
 ## rather than dropped; see [constant GSTransport.CHANNEL_COUNT] for the family's four.
-var bytes_in_by_channel: PackedInt64Array = PackedInt64Array([0, 0, 0, 0])
-var bytes_out_by_channel: PackedInt64Array = PackedInt64Array([0, 0, 0, 0])
+var bytes_in_by_channel: PackedInt64Array:
+	get:
+		return _m.bytes_in_by_channel
+	set(value):
+		_m.bytes_in_by_channel = value
+
+var bytes_out_by_channel: PackedInt64Array:
+	get:
+		return _m.bytes_out_by_channel
+	set(value):
+		_m.bytes_out_by_channel = value
 
 ## The largest packet received, in bytes. A packet near the transport's limit is a
 ## snapshot that is about to be split or refused.
-var largest_in: int = 0
+var largest_in: int:
+	get:
+		return _m.largest_in
+	set(value):
+		_m.largest_in = value
 
 ## Round trip in milliseconds as the application measured it ([method note_rtt]); -1 is
 ## not measured yet. ENet measures its own continuously, and [method rtt] prefers it.
-var rtt_ms: float = -1.0
+var rtt_ms: float:
+	get:
+		return _m.rtt_ms
+	set(value):
+		_m.rtt_ms = value
 
 ## How far apart the application's recent round trips are, in milliseconds: the mean
 ## absolute difference between consecutive samples, which is what a player feels as jitter.
-var rtt_jitter_ms: float = 0.0
+var rtt_jitter_ms: float:
+	get:
+		return _m.rtt_jitter_ms
+	set(value):
+		_m.rtt_jitter_ms = value
 
 ## What the other end said about itself, as it said it (a server's frame rate, its tick).
 ## Opaque here: [method note_remote] stores and a reader interprets.
-var remote: Dictionary = {}
+var remote: Dictionary:
+	get:
+		return _m.remote
+	set(value):
+		_m.remote = value
 
 ## When [member remote] last changed, in [method Time.get_ticks_msec].
-var remote_at_ms: int = 0
+var remote_at_ms: int:
+	get:
+		return _m.remote_at_ms
+	set(value):
+		_m.remote_at_ms = value
 
 ## When the transport last flushed after [method request_flush_stamp], in [method Time.get_ticks_usec]; 0 until then.
-var flush_usec: int = 0
+var flush_usec: int:
+	get:
+		return _m.flush_usec
+	set(value):
+		_m.flush_usec = value
 
-## A gap between two polls this long is this process's own stall (a map build in one frame), not the link's. See [method _forgive_stall].
-const STALL_MS := 2000
-
-## How long after a stall the transport's ordinary timeouts stay lifted, so the acknowledgements that waited can be read.
-var stall_recovery_ms: int = 10000
-
-var _polled_at_ms := 0
-var _lifted_until_ms := 0
-
-var _queue: Array[Dictionary] = []
-var _flush_wanted := false
-var _current: Dictionary = {}
-var _target_peer: int = 0
-var _transfer_channel: int = 0
-var _transfer_mode: int = MultiplayerPeer.TRANSFER_MODE_RELIABLE
-var _closed := false
+## How long after this process's own freeze the transport's ordinary timeouts stay lifted, so the acknowledgements that
+## waited can be read.
+var stall_recovery_ms: int:
+	get:
+		return _m.stall_recovery_ms
+	set(value):
+		_m.stall_recovery_ms = value
 
 
-## [param peer] behind a meter. A peer that is already one is returned as it is, so a
-## caller that wraps twice counts once.
+func _init(native: Object = null) -> void:
+	if native != null:
+		_m = native
+		return
+	_m = {
+		"inner": null,
+		"bytes_in": 0,
+		"bytes_out": 0,
+		"packets_in": 0,
+		"packets_out": 0,
+		"bytes_in_by_channel": PackedInt64Array([0, 0, 0, 0]),
+		"bytes_out_by_channel": PackedInt64Array([0, 0, 0, 0]),
+		"largest_in": 0,
+		"rtt_ms": -1.0,
+		"rtt_jitter_ms": 0.0,
+		"remote": {},
+		"remote_at_ms": 0,
+		"flush_usec": 0,
+		"stall_recovery_ms": 10000,
+	}
+
+
+## [param peer] behind a meter. A peer that is already one is returned as it is, so a caller that wraps twice counts once.
+## Without the library, [param peer] itself: the game plays and nothing is counted.
 static func wrap(peer: MultiplayerPeer) -> MultiplayerPeer:
-	if peer == null or peer is GSMeteredPeer:
+	if peer == null or peer.is_class(NATIVE):
 		return peer
-	var m := GSMeteredPeer.new()
-	m.inner = peer
-		# Methods, not lambdas: a lambda capturing m is held by the inner peer's signal and holds
-		# m, which holds the inner peer, a RefCounted cycle that would never free the socket.
-	peer.peer_connected.connect(m._on_inner_connected)
-	peer.peer_disconnected.connect(m._on_inner_disconnected)
-	return m
+	var native := GSNativeHooks.make(NATIVE, "a client's traffic is not counted, and its own long freeze can drop the server")
+	if native == null:
+		return peer
+	native.call(&"setup", peer)  # perf-lint: allow dynamic_call optional native class, a call per link event at most
+	return native as MultiplayerPeer
 
 
-func _on_inner_connected(id: int) -> void:
-	peer_connected.emit(id)
-
-
-func _on_inner_disconnected(id: int) -> void:
-	peer_disconnected.emit(id)
-
-
-## The meter behind [param peer], or null when it is not one. For a reader that holds a
-## [MultiplayerAPI] and must not assume.
+## The numbers of [param peer], or null when it is not metered. For a reader that holds a [MultiplayerAPI] and must not
+## assume. Two views of one peer read and write the same numbers.
 static func of(peer: Object) -> GSMeteredPeer:
-	return peer as GSMeteredPeer if peer is GSMeteredPeer else null
-
+	return GSMeteredPeer.new(peer) if peer != null and peer.is_class(NATIVE) else null
 
 
 ## A round trip the application measured (a heartbeat echoed back).
@@ -99,15 +161,14 @@ func note_rtt(ms: float) -> void:
 
 ## Stamp the next transport poll (where queued packets really leave) into [member flush_usec]. A round trip timed from there excludes the frame a packet waits in the send queue.
 func request_flush_stamp() -> void:
-	flush_usec = 0
-	_flush_wanted = true
+	if _m is Object:
+		_m.request_flush_stamp()
 
 
 ## What the other end reported about itself. Replaces what was there.
 func note_remote(info: Dictionary) -> void:
 	remote = info.duplicate(true)
 	remote_at_ms = Time.get_ticks_msec()
-
 
 
 ## "enet", "websocket", or the inner peer's class.
@@ -214,164 +275,3 @@ func describe_lines() -> PackedStringArray:
 
 static func _at(a: PackedInt64Array, i: int) -> int:
 	return a[i] if i < a.size() else 0
-
-
-static func _grow(a: PackedInt64Array, i: int) -> PackedInt64Array:
-	if i >= a.size():
-		var _r := a.resize(i + 1)
-	return a
-
-
-
-## Lifts a client's timeouts for the poll after a stall. ENet checks them BEFORE it reads the socket, so a client frozen longer
-## than its limit with one reliable packet in flight left the server although the acknowledgement was waiting.
-func _forgive_stall() -> void:
-	var now := Time.get_ticks_msec()
-	var gap := now - _polled_at_ms if _polled_at_ms > 0 else 0
-	_polled_at_ms = now
-	if gap < STALL_MS and (_lifted_until_ms == 0 or now < _lifted_until_ms):
-		return
-	_lifted_until_ms = now + stall_recovery_ms if gap >= STALL_MS else 0
-
-	# The status first: a closed peer has no id to ask for.
-	if inner.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or inner.get_unique_id() == 1:
-		return
-	var usual: Vector3i = inner.get_meta(GSTransport.PEER_TIMEOUT_META, Vector3i.ZERO)
-	var link := get_peer(1)
-	if link != null and usual != Vector3i.ZERO:
-		GSTransportENet.configure_timeout(link, usual, gap + stall_recovery_ms if _lifted_until_ms > 0 else 0)
-
-
-func _poll() -> void:
-	if _closed or inner == null:
-		return
-	_forgive_stall()
-	inner.poll()
-	if _flush_wanted:
-		_flush_wanted = false
-		flush_usec = Time.get_ticks_usec()
-	while inner.get_available_packet_count() > 0:
-		# Described before it is popped: the inner peer describes the packet at the
-		# FRONT of its queue, and popping first would describe the next one.
-		var from := inner.get_packet_peer()
-		var channel := inner.get_packet_channel()
-		var mode := inner.get_packet_mode()
-		var data := inner.get_packet()
-		var size := data.size()
-		bytes_in += size
-		packets_in += 1
-		largest_in = maxi(largest_in, size)
-		if channel >= 0:
-			bytes_in_by_channel = _grow(bytes_in_by_channel, channel)
-			bytes_in_by_channel[channel] += size
-		_queue.append({"data": data, "peer": from, "channel": channel, "mode": mode})
-
-
-func _get_available_packet_count() -> int:
-	return _queue.size()
-
-
-func _get_packet_script() -> PackedByteArray:
-	if _queue.is_empty():
-		return PackedByteArray()
-	_current = _queue.pop_front()
-	return _current["data"]
-
-
-func _get_packet_peer() -> int:
-	if not _queue.is_empty():
-		return int(_queue[0]["peer"])
-	return int(_current.get("peer", 0))
-
-
-func _get_packet_channel() -> int:
-	if not _queue.is_empty():
-		return int(_queue[0]["channel"])
-	return int(_current.get("channel", 0))
-
-
-func _get_packet_mode() -> MultiplayerPeer.TransferMode:
-	if not _queue.is_empty():
-		return _queue[0]["mode"]
-	return _current.get("mode", MultiplayerPeer.TRANSFER_MODE_RELIABLE)
-
-
-func _put_packet_script(buffer: PackedByteArray) -> Error:
-	if _closed or inner == null:
-		return ERR_UNCONFIGURED
-	inner.transfer_channel = _transfer_channel
-	inner.transfer_mode = _transfer_mode
-	inner.set_target_peer(_target_peer)
-	var err := inner.put_packet(buffer)
-	if err == OK:
-		var size := buffer.size()
-		bytes_out += size
-		packets_out += 1
-		bytes_out_by_channel = _grow(bytes_out_by_channel, _transfer_channel)
-		bytes_out_by_channel[_transfer_channel] += size
-	return err
-
-
-func _get_max_packet_size() -> int:
-	return inner.get_max_packet_size() if inner != null else 1 << 24
-
-
-func _set_target_peer(peer: int) -> void:
-	_target_peer = peer
-
-
-func _set_transfer_channel(channel: int) -> void:
-	_transfer_channel = channel
-
-
-func _get_transfer_channel() -> int:
-	return _transfer_channel
-
-
-func _set_transfer_mode(mode: MultiplayerPeer.TransferMode) -> void:
-	_transfer_mode = mode
-
-
-func _get_transfer_mode() -> MultiplayerPeer.TransferMode:
-	return _transfer_mode
-
-
-func _get_unique_id() -> int:
-	return inner.get_unique_id() if inner != null else 0
-
-
-func _is_server() -> bool:
-	return inner != null and inner.get_unique_id() == 1
-
-
-func _is_server_relay_supported() -> bool:
-	return inner != null and inner.is_server_relay_supported()
-
-
-func _get_connection_status() -> MultiplayerPeer.ConnectionStatus:
-	if _closed or inner == null:
-		return MultiplayerPeer.CONNECTION_DISCONNECTED
-	return inner.get_connection_status()
-
-
-func _set_refuse_new_connections(enable: bool) -> void:
-	if inner != null:
-		inner.refuse_new_connections = enable
-
-
-func _is_refusing_new_connections() -> bool:
-	return inner != null and inner.refuse_new_connections
-
-
-func _disconnect_peer(peer: int, force: bool) -> void:
-	if inner != null:
-		inner.disconnect_peer(peer, force)
-
-
-func _close() -> void:
-	if _closed:
-		return
-	_closed = true
-	if inner != null:
-		inner.close()
-	_queue.clear()

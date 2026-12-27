@@ -70,7 +70,7 @@ func _test_listen() -> void:
 	if not res.ok:
 		return
 
-	_server = res.value as GSDualPeer
+	_server = res.value
 	_check(_server != null and _server.websocket != null and _server.enet != null, "both backends are up")
 	_check(_transport.advertised_enet_port() == PORT, "ENet is advertised on the game port number")
 	_check(_server.demux != null and _server.demux.public_port() == PORT, "the demux owns UDP %d" % PORT)
@@ -150,9 +150,9 @@ func _test_routing() -> void:
 	var seen := {}
 	await _pump_until(func() -> bool:
 		while _server.get_available_packet_count() > 0:
-			var from := _server.get_packet_peer()
-			var channel := _server.get_packet_channel()
-			var text := _server.get_packet().get_string_from_utf8()
+			var from: int = _server.get_packet_peer()
+			var channel: int = _server.get_packet_channel()
+			var text: String = _server.get_packet().get_string_from_utf8()
 			seen[text] = [from, channel]
 		return seen.size() >= 2
 	)
@@ -172,8 +172,10 @@ func _test_metered_clients() -> void:
 	if not (ws_res.ok and en_res.ok):
 		_check(false, "both metered clients are created")
 		return
-	var ws := GSMeteredPeer.wrap(ws_res.value) as GSMeteredPeer
-	var en := GSMeteredPeer.wrap(en_res.value) as GSMeteredPeer
+	var ws := GSMeteredPeer.wrap(ws_res.value)
+	var en := GSMeteredPeer.wrap(en_res.value)
+	var ws_meter := GSMeteredPeer.of(ws)
+	var en_meter := GSMeteredPeer.of(en)
 	_check(GSMeteredPeer.wrap(ws) == ws, "wrapping a meter again is the same meter")
 
 	var api := SceneMultiplayer.new()
@@ -201,33 +203,33 @@ func _test_metered_clients() -> void:
 	_server.transfer_channel = 0
 	var got := {}
 	await _pump_until(func() -> bool:
-		for p: GSMeteredPeer in [ws, en]:
+		for p: MultiplayerPeer in [ws, en]:
 			p.poll()
 			while p.get_available_packet_count() > 0:
-				got[p.transport_name()] = "%d@%d" % [p.get_packet_channel(), p.get_packet().size()]
+				got[GSMeteredPeer.of(p).transport_name()] = "%d@%d" % [p.get_packet_channel(), p.get_packet().size()]
 		return got.size() >= 2)
-	_check(got.get("enet", "") == "1@10" and en.bytes_in_by_channel[1] == 10 and en.packets_in >= 1,
+	_check(got.get("enet", "") == "1@10" and en_meter.bytes_in_by_channel[1] == 10 and en_meter.packets_in >= 1,
 		"over ENet a packet arrives whole on its channel, and is counted there (%s)" % [got])
 	# [b]WebSocket has no channels.[/b] Godot's WebSocket peer is one ordered stream and
 	# reports every packet on channel 0, so a browser cannot split what it receives by
 	# channel at all — net_stat says so rather than drawing a breakdown it does not have.
-	_check(got.get("websocket", "") == "0@10" and ws.bytes_in == 10 and ws.bytes_in_by_channel[0] == 10,
+	_check(got.get("websocket", "") == "0@10" and ws_meter.bytes_in == 10 and ws_meter.bytes_in_by_channel[0] == 10,
 		"over WebSocket it arrives whole on channel 0, whatever it was sent on (%s)" % [got])
 
 	ws.transfer_channel = 6
 	ws.set_target_peer(1)
 	var _sent := ws.put_packet(PackedByteArray([0, 0, 0]))
-	_check(ws.bytes_out == 3 and ws.bytes_out_by_channel.size() == 7 and ws.bytes_out_by_channel[6] == 3,
+	_check(ws_meter.bytes_out == 3 and ws_meter.bytes_out_by_channel.size() == 7 and ws_meter.bytes_out_by_channel[6] == 3,
 		"a send is counted out, on a channel past the four it started with")
 
-	_check(ws.transport_name() == "websocket" and en.transport_name() == "enet", "each names its transport")
-	_check(ws.transport_stats().has("queued"), "a WebSocket says what it has not sent yet (%s)" % [ws.transport_stats()])
-	_check(en.transport_stats().has("loss") and en.get_peer(1) != null,
-		"ENet says its loss, and get_peer still reaches the server (%s)" % [en.transport_stats()])
+	_check(ws_meter.transport_name() == "websocket" and en_meter.transport_name() == "enet", "each names its transport")
+	_check(ws_meter.transport_stats().has("queued"), "a WebSocket says what it has not sent yet (%s)" % [ws_meter.transport_stats()])
+	_check(en_meter.transport_stats().has("loss") and en_meter.get_peer(1) != null,
+		"ENet says its loss, and get_peer still reaches the server (%s)" % [en_meter.transport_stats()])
 
-	en.note_rtt(40.0)
-	en.note_rtt(60.0)
-	_check(is_equal_approx(en.rtt_jitter_ms, 5.0), "jitter moves a quarter of the way to each difference")
+	en_meter.note_rtt(40.0)
+	en_meter.note_rtt(60.0)
+	_check(is_equal_approx(en_meter.rtt_jitter_ms, 5.0), "jitter moves a quarter of the way to each difference")
 
 	var left := _disconnected_ids.size()
 	en.close()
@@ -264,7 +266,7 @@ func _test_query_on_shared_port() -> void:
 	var answer: PackedByteArray = answers[0] if not answers.is_empty() else PackedByteArray()
 	_check(answer.slice(4).get_string_from_utf8() == "pong", "the query was answered")
 
-	var relays_before := _server.demux.relay_count()
+	var relays_before: int = _server.demux.relay_count()
 	q.put_packet(PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8]))
 	await _pump_frames(5)
 	_check(_server.demux.relay_count() == relays_before, "noise from a stranger opens no relay")
@@ -319,18 +321,18 @@ class SendWatch:
 		return n
 
 
-## Armed by deleting the [method GSDualPeer._enet_sendable] checks in _put_packet_script, or only the _enet_departing line in
-## _send_enet_except: the watch then counts the engine's errors.
+## Armed by deleting the [code]enet_sendable[/code] checks in GameSpice Sim's [code]net_dual.rs[/code], or only the departing check in
+## its all-but-one send: the watch then counts the engine's errors.
 func _test_leaving_together() -> void:
 	_section("Two ENet clients leaving in one poll: the first one's handler sends to the second")
 
 	var port := PORT + 50
 	var t := GSTransportDual.new()
 	var made := t.create_server(port, "127.0.0.1")
-	if not made.ok or (made.value as GSDualPeer).demux == null:
+	if not made.ok or (made.value as Object).demux == null:
 		_check(false, "a dual server with its UDP port shared")
 		return
-	var server := made.value as GSDualPeer
+	var server: Object = made.value
 	var a := GSTransportENet.new().create_client("127.0.0.1", port).value as MultiplayerPeer
 	var b := GSTransportENet.new().create_client("127.0.0.1", port).value as MultiplayerPeer
 	var deadline := Time.get_ticks_msec() + 5000
@@ -397,7 +399,7 @@ func _test_websocket_leaving() -> void:
 	if not made.ok:
 		_check(false, "a dual server")
 		return
-	var server := made.value as GSDualPeer
+	var server: Object = made.value
 	var clients: Array[MultiplayerPeer] = []
 	for i in 4:
 		clients.append(GSTransportWebSocket.new().create_client("ws://127.0.0.1:%d" % port).value)
@@ -461,7 +463,7 @@ func _test_websocket_leaving() -> void:
 	await _ws_server_closes_one(server, stayer, ids[3], watch)
 
 
-func _ws_heard_everything(server: GSDualPeer, stayer: MultiplayerPeer) -> void:
+func _ws_heard_everything(server: Object, stayer: MultiplayerPeer) -> void:
 	var deadline := 0
 	# The one still there heard everything: two broadcasts and one targeted send per leaver.
 	# The per-peer path still delivers.
@@ -475,15 +477,15 @@ func _ws_heard_everything(server: GSDualPeer, stayer: MultiplayerPeer) -> void:
 	_check(heard.size() == 9, "the client that stayed heard every broadcast and every send to it (%d)" % heard.size())
 
 
-func _ws_server_closes_one(server: GSDualPeer, stayer: MultiplayerPeer, stayer_id: int, watch: SendWatch) -> void:
+func _ws_server_closes_one(server: Object, stayer: MultiplayerPeer, stayer_id: int, watch: SendWatch) -> void:
 	var deadline := 0
 	# The server closes one: it stays in the engine's table, closing, until the next poll.
 	var before := watch.count()
 	server.disconnect_peer(stayer_id, false)
 	server.set_target_peer(stayer_id)
-	var targeted := server.put_packet("bye".to_utf8_buffer())
+	var targeted: int = server.put_packet("bye".to_utf8_buffer())
 	server.set_target_peer(0)
-	var broadcast := server.put_packet("bye".to_utf8_buffer())
+	var broadcast: int = server.put_packet("bye".to_utf8_buffer())
 	_check(targeted == OK and broadcast == OK, "sends to a peer the server is closing report OK")
 	_check(watch.count() == before, "and the engine logged none of them (%d)" % (watch.count() - before))
 	deadline = Time.get_ticks_msec() + 5000
@@ -593,11 +595,11 @@ func _test_shutdown_reaches_enet() -> void:
 	var port := PORT + 40
 	var t := GSTransportDual.new()
 	var made := t.create_server(port, "127.0.0.1")
-	var shared := made.ok and (made.value as GSDualPeer).demux != null
+	var shared := made.ok and (made.value as Object).demux != null
 	_check(shared, "a dual server with its UDP port shared")
 	if not shared:
 		return
-	var server := made.value as GSDualPeer
+	var server: Object = made.value
 	var client := GSTransportENet.new().create_client("127.0.0.1", port).value as MultiplayerPeer
 	var joined := false
 	var deadline := Time.get_ticks_msec() + 5000

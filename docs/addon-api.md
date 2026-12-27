@@ -35,7 +35,7 @@ A pack says what it needs at its root: `{"format": 1, "addons": {"gs_net": 3}}`.
 
 ## What each level added
 - 2: GSTransportDual, GSDualPeer, GSUdpDemux (WebSocket + ENet in one server).
-- 3: GSMeteredPeer (any MultiplayerPeer, counted per channel; what net_stat draws).
+- 3: GSMeteredPeer (any MultiplayerPeer, counted per channel; what net_stat draws). Now a view: `wrap(peer)` returns the native peer, `of(peer)` its view.
 - 4: GSAddonApi.FLOOR_FILE, apply_floors, floor_audit, guarded, and parse's file_name (a game asking less of an addon whose newer API it guards).
 - 5: camera/: GSCameraProbe, GSCameraBoom, GSCameraFade (cameras that stay out of the level and fade the people between them and what they look at).
 - 6: GSCollisionAudit (visible level geometry nothing collides with; `gs_no_collision` opt-out).

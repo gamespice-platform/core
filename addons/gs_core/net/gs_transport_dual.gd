@@ -80,6 +80,12 @@ func _is_available() -> GSResult:
 
 
 func _create_server(port: int, bind_address: String) -> GSResult:
+	if not ClassDB.class_exists(GSDualPeer.NATIVE):
+		return GSResult.fail(
+			GSError.CODE_UNSUPPORTED,
+			"A server for browsers and native clients at once needs GameSpice Sim's library.",
+			"without it, serve one kind with GSTransportWebSocket or GSTransportENet"
+		)
 	var ws_t := _websocket()
 	_share_limits(ws_t)
 	var tcp_screen: GSTcpScreen = null
@@ -121,8 +127,7 @@ func _create_server(port: int, bind_address: String) -> GSResult:
 			{"why": built.error.message, "detail": built.error.detail, "setting": "enet_port"}
 		)
 
-	_peer = GSDualPeer.new()
-	_peer.setup(ws_peer, enet_peer, mux, tcp_screen)
+	_peer = GSDualPeer.join(ws_peer, enet_peer, mux, tcp_screen)
 
 	GSLog.info(
 		CHANNEL,
@@ -134,7 +139,7 @@ func _create_server(port: int, bind_address: String) -> GSResult:
 			"tls_hello_screen": tcp_screen != null,
 		}
 	)
-	return GSResult.success(_peer as MultiplayerPeer)
+	return GSResult.success(_peer.peer)
 
 
 func _screens(ws_t: GSTransportWebSocket, _bind_address: String) -> bool:

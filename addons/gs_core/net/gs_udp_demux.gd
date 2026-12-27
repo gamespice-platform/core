@@ -1,233 +1,83 @@
 class_name GSUdpDemux
 extends RefCounted
 
-## One public UDP port shared by ENet and connectionless protocols (A2S, DQP): ENet exposes no receive hook, so this owns the port.
-## Handlers are asked first (FF FF FF FF); the rest goes to an ENet host on loopback via one relay socket per client, and only
-## a datagram with ENet's "not yet connected" peer id (0xFFF) opens one. [method remote_for_relay_port] maps back for bans and logs.
+## One public UDP port shared by ENet and connectionless protocols (A2S, DQP): a view of [code]GSSimUdpDemux[/code] (GameSpice Sim).
+## Handlers are asked first (FF FF FF FF); the rest goes to an ENet host on loopback via one relay socket per client, and only a
+## datagram with ENet's "not yet connected" peer id opens one. [method remote_for_relay_port] maps back for bans and logs.
 
-const CHANNEL := "transport"
+const NATIVE := &"GSSimUdpDemux"
 
-## ENet's peer id before the handshake assigns one (ENET_PROTOCOL_MAXIMUM_PEER_ID).
-const ENET_UNASSIGNED_PEER := 0x0FFF
-
-## Seconds a relay may sit unused before it is closed. ENet's own peer timeout is
-## 30 s at most, so a relay idle for longer has no live ENet peer behind it.
-const RELAY_IDLE_SEC := 45.0
-
-## A handler: [code]claim(data: PackedByteArray) -> bool[/code] and
-## [code]handle(data, ip, port) -> Array[PackedByteArray][/code] (replies).
-var _handlers: Array[Dictionary] = []
-
-var _public: PacketPeerUDP = null
-var _enet_port: int = 0
+## The native demux, or null without GameSpice Sim's library; [method open] fails then.
+var native: RefCounted = GSNativeHooks.make(NATIVE, "no shared UDP port")
 
 ## Most relays allowed at once. Bounds the sockets a flood can open.
-var max_relays: int = 128
-
-## "ip|port" -> {socket, ip, port, relay_port, seen}
-var _relays: Dictionary = {}
-## relay local port -> "ip|port"
-var _by_relay_port: Dictionary = {}
-
-var _relayed_in: int = 0
-var _relayed_out: int = 0
-var _handled: int = 0
-var _dropped: int = 0
-# Reused by pump_out each tick for the relays gone idle.
-var _stale: Array = []
+var max_relays: int = 128:
+	set(value):
+		max_relays = value
+		if native != null:
+			native.set(&"max_relays", value)
 
 
-## Binds the public port. [param enet_port] is the loopback port the ENet host
-## listens on.
+func _init() -> void:
+	if native != null:
+		native.set(&"warn", GSLog.warn)
+		native.set(&"debug", GSLog.debug)
+
+
+## Binds the public port. [param enet_port] is the loopback port the ENet host listens on.
 func open(port: int, bind_address: String, enet_port: int) -> GSResult:
-	_public = PacketPeerUDP.new()
-	var bind := bind_address if bind_address != "" else "*"
-	var err := _public.bind(port, bind)
+	if native == null:
+		return GSResult.fail(GSError.CODE_UNSUPPORTED, "Sharing a UDP port needs GameSpice Sim's library.")
+	var err: int = native.call(&"open", port, bind_address if bind_address != "" else "*", enet_port)
 	if err != OK:
-		_public = null
-		return GSResult.failure(
-			GSError.from_engine(err, "binding UDP port %d" % port)
-		)
-
-	_enet_port = enet_port
+		return GSResult.failure(GSError.from_engine(err, "binding UDP port %d" % port))
 	return GSResult.success(port)
 
 
 func is_open() -> bool:
-	return _public != null
+	return native != null and native.call(&"is_open")  # perf-lint: allow dynamic_call optional native class, a call per link event at most
 
 
 func public_port() -> int:
-	return _public.get_local_port() if _public != null else 0
+	return native.call(&"public_port") if native != null else 0  # perf-lint: allow dynamic_call optional native class, a call per link event at most
 
 
-## Registers a connectionless protocol on this port. See [member _handlers].
+## Registers a connectionless protocol on this port: [code]claim(data: PackedByteArray) -> bool[/code] and
+## [code]handle(data, ip, port) -> Array[PackedByteArray][/code] (the replies).
 func add_handler(claim: Callable, handle: Callable) -> void:
-	_handlers.append({"claim": claim, "handle": handle})
+	if native != null:
+		native.call(&"add_handler", claim, handle)
 
 
 func remove_handler(handle: Callable) -> void:
-	for i in range(_handlers.size() - 1, -1, -1):
-		if _handlers[i]["handle"] == handle:
-			_handlers.remove_at(i)
-
-
-## Moves datagrams from the public port to handlers and relays. Call before the
-## ENet host is serviced.
-func pump_in() -> void:
-	if _public == null:
-		return
-
-	while _public.get_available_packet_count() > 0:
-		var data := _public.get_packet()
-		var ip := _public.get_packet_ip()
-		var port := _public.get_packet_port()
-
-		if _dispatch(data, ip, port):
-			continue
-
-		var relay := _relay_for(ip, port, data)
-		if relay.is_empty():
-			_dropped += 1
-			continue
-
-		(relay["socket"] as PacketPeerUDP).put_packet(data)
-		relay["seen"] = Time.get_ticks_msec()
-		_relayed_in += 1
-
-
-## Moves what ENet sent to each relay back out to its remote. Call after the ENet
-## host is serviced.
-func pump_out() -> void:
-	if _public == null:
-		return
-
-	var now := Time.get_ticks_msec()
-	var stale := _stale
-	stale.clear()
-
-	for key in _relays:
-		var relay: Dictionary = _relays[key]
-		var socket: PacketPeerUDP = relay["socket"]
-		var sent := false
-		while socket.get_available_packet_count() > 0:
-			var data := socket.get_packet()
-			_public.set_dest_address(relay["ip"], relay["port"])
-			_public.put_packet(data)
-			_relayed_out += 1
-			sent = true
-		if sent:
-			relay["seen"] = now
-		elif now - int(relay["seen"]) > int(RELAY_IDLE_SEC * 1000.0):
-			stale.append(key)
-
-	for key in stale:
-		_close_relay(key)
+	if native != null:
+		native.call(&"remove_handler", handle)  # perf-lint: allow dynamic_call optional native class, a call per link event at most
 
 
 ## The real remote behind a relay's loopback port, or an empty dictionary.
 func remote_for_relay_port(relay_port: int) -> Dictionary:
-	var key: Variant = _by_relay_port.get(relay_port)
-	if key == null:
-		return {}
-	var relay: Dictionary = _relays.get(key, {})
-	if relay.is_empty():
-		return {}
-	return {"ip": relay["ip"], "port": relay["port"]}
+	return native.call(&"remote_for_relay_port", relay_port) if native != null else {}
 
 
 ## Closes the relay standing for a loopback port (its ENet peer has gone).
 func release_relay_port(relay_port: int) -> void:
-	var key: Variant = _by_relay_port.get(relay_port)
-	if key != null:
-		_close_relay(key)
+	if native != null:
+		native.call(&"release_relay_port", relay_port)  # perf-lint: allow dynamic_call optional native class, a call per link event at most
 
 
 func relay_count() -> int:
-	return _relays.size()
+	return native.call(&"relay_count") if native != null else 0  # perf-lint: allow dynamic_call optional native class, a call per link event at most
 
 
 func close() -> void:
-	for key in _relays.keys():
-		_close_relay(key)
-	if _public != null:
-		_public.close()
-		_public = null
+	if native != null:
+		native.call(&"close")  # perf-lint: allow dynamic_call optional native class, a call per link event at most
 
 
 func describe() -> Dictionary:
-	return {
-		"port": public_port(),
-		"enet_loopback_port": _enet_port,
-		"relays": _relays.size(),
-		"handlers": _handlers.size(),
-		"relayed_in": _relayed_in,
-		"relayed_out": _relayed_out,
-		"handled": _handled,
-		"dropped": _dropped,
-	}
+	return native.call(&"describe") if native != null else {}
 
 
-func _dispatch(data: PackedByteArray, ip: String, port: int) -> bool:
-	for h in _handlers:
-		if not bool((h["claim"] as Callable).call(data)):
-			continue
-		_handled += 1
-		var replies: Variant = (h["handle"] as Callable).call(data, ip, port)
-		if replies is Array:
-			for reply in replies:
-				_public.set_dest_address(ip, port)
-				_public.put_packet(reply)
-		return true
-	return false
-
-
-## True when a datagram is an ENet connect: its peer-id field is the unassigned id.
+## Whether [param data] is a datagram of a client that has no ENet peer id yet.
 static func is_enet_connect(data: PackedByteArray) -> bool:
-	if data.size() < 4:
-		return false
-	var header := (data[0] << 8) | data[1]
-	return (header & 0x0FFF) == ENET_UNASSIGNED_PEER
-
-
-func _relay_for(ip: String, port: int, data: PackedByteArray) -> Dictionary:
-	var key := "%s|%d" % [ip, port]
-	var relay: Dictionary = _relays.get(key, {})
-	if not relay.is_empty():
-		return relay
-
-	# Only a connect opens a relay. Anything else from an unknown source is noise,
-	# or a packet for a peer whose relay has already expired.
-	if not is_enet_connect(data):
-		return {}
-
-	if _relays.size() >= max_relays:
-		GSLog.warn(CHANNEL, "udp relay limit reached", {"limit": max_relays, "from": ip})
-		return {}
-
-	var socket := PacketPeerUDP.new()
-	if socket.bind(0, "127.0.0.1") != OK:
-		GSLog.warn(CHANNEL, "could not open a udp relay socket", {"from": ip})
-		return {}
-	socket.set_dest_address("127.0.0.1", _enet_port)
-
-	relay = {
-		"socket": socket,
-		"ip": ip,
-		"port": port,
-		"relay_port": socket.get_local_port(),
-		"seen": Time.get_ticks_msec(),
-	}
-	_relays[key] = relay
-	_by_relay_port[relay["relay_port"]] = key
-	GSLog.debug(CHANNEL, "udp relay opened", {"from": ip, "port": port})
-	return relay
-
-
-func _close_relay(key: Variant) -> void:
-	var relay: Dictionary = _relays.get(key, {})
-	if relay.is_empty():
-		return
-	(relay["socket"] as PacketPeerUDP).close()
-	_by_relay_port.erase(relay["relay_port"])
-	_relays.erase(key)
+	return ClassDB.class_exists(NATIVE) and ClassDB.class_call_static(NATIVE, &"is_enet_connect", data)
