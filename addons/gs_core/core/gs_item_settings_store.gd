@@ -2,10 +2,11 @@ class_name GSItemSettingsStore
 extends RefCounted
 
 ## The player's choices for workshop items on this device, one entry per (game, content_id):
-## [code]{values, enabled, servers, dirty, version}[/code]. [code]enabled[/code] null means "the item's default",
+## [code]{values, enabled, servers, dirty, touched, version}[/code]. [code]enabled[/code] null means "the item's default",
 ## [code]servers[/code] null means every server and solo.
 ## [code]version[/code] is the account's version last seen; [code]dirty[/code] marks a change the
-## account has not taken yet, which the server's copy never overwrites.
+## account has not taken yet, which the server's copy never overwrites; [code]touched[/code] names the
+## keys changed here, the only ones a sync sends (the account keeps what is omitted).
 ##
 ## The menu writes it, sync (GameSpice Cloud) pushes and pulls it, the game reads it.
 
@@ -27,6 +28,7 @@ static func entry(game: String, content_id: String, path: String = PATH) -> Dict
 		# Never set nor pulled: sync leaves the account's `servers` alone.
 		"has_servers": e.has("servers"),
 		"dirty": bool(e.get("dirty", false)),
+		"touched": e.get("touched", []) if e.get("touched") is Array else [],
 		"version": int(e.get("version", 0)),
 	}
 
@@ -43,9 +45,14 @@ static func entries(game: String, path: String = PATH) -> Dictionary:
 static func save(game: String, content_id: String, values: Dictionary, enabled: Variant,
 		path: String = PATH) -> GSResult:
 	var e := entry(game, content_id, path)
+	var want: Variant = enabled if enabled is bool else null
+	if e["values"] != values:
+		_touch(e, "values")
+	# Not `!=`: GDScript refuses to compare a bool with null.
+	if typeof(e["enabled"]) != typeof(want) or (want != null and e["enabled"] != want):
+		_touch(e, "enabled")
 	e["values"] = values
-	e["enabled"] = enabled if enabled is bool else null
-	e["dirty"] = true
+	e["enabled"] = want
 	return _write(game, content_id, e, path)
 
 
@@ -55,7 +62,7 @@ static func set_servers(game: String, content_id: String, servers: Variant,
 	var e := entry(game, content_id, path)
 	e["servers"] = clean_servers(servers)
 	e["has_servers"] = true
-	e["dirty"] = true
+	_touch(e, "servers")
 	return _write(game, content_id, e, path)
 
 
@@ -150,8 +157,10 @@ static func mark_synced(game: String, content_id: String, sent: Dictionary, vers
 		path: String = PATH) -> void:
 	var e := entry(game, content_id, path)
 	e["version"] = version
-	e["dirty"] = e["values"] != sent.get("values") or e["enabled"] != sent.get("enabled") \
-		or e["servers"] != sent.get("servers")
+	# A key stays queued while what was sent (nothing, after a 409) is not what is stored.
+	e["touched"] = e["touched"].filter(
+		func(k: String) -> bool: return not sent.has(k) or var_to_str(e[k]) != var_to_str(sent[k]))
+	e["dirty"] = not e["touched"].is_empty()
 	_write(game, content_id, e, path)
 
 
@@ -159,6 +168,12 @@ static func mark_synced(game: String, content_id: String, sent: Dictionary, vers
 static func is_enabled(game: String, content_id: String, fallback: bool, path: String = PATH) -> bool:
 	var chosen: Variant = entry(game, content_id, path)["enabled"]
 	return chosen if chosen is bool else fallback
+
+
+static func _touch(e: Dictionary, key: String) -> void:
+	if key not in e["touched"]:
+		e["touched"].append(key)
+	e["dirty"] = true
 
 
 static func _read(path: String) -> Dictionary:
@@ -178,6 +193,8 @@ static func _write(game: String, content_id: String, e: Dictionary, path: String
 	if not kept.get("has_servers", false):
 		kept.erase("servers")
 	kept.erase("has_servers")
+	if (kept.get("touched", []) as Array).is_empty():
+		kept.erase("touched")
 	of_game[content_id] = kept
 	games[game] = of_game
 	var made := GSPaths.ensure_parent_dir(path)
