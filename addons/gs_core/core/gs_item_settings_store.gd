@@ -2,13 +2,19 @@ class_name GSItemSettingsStore
 extends RefCounted
 
 ## The player's choices for workshop items on this device, one entry per (game, content_id):
-## [code]{values, enabled, dirty, version}[/code]. [code]enabled[/code] null means "the item's default".
+## [code]{values, enabled, servers, dirty, version}[/code]. [code]enabled[/code] null means "the item's default",
+## [code]servers[/code] null means every server and solo.
 ## [code]version[/code] is the account's version last seen; [code]dirty[/code] marks a change the
 ## account has not taken yet, which the server's copy never overwrites.
 ##
 ## The menu writes it, sync (GameSpice Cloud) pushes and pulls it, the game reads it.
 
 const PATH := "user://gs_cloud/workshop/item_settings.json"
+const MODE_ALL := "all"
+const MODE_ONLY := "only"
+const MAX_SERVERS := 100
+const MAX_SERVER_KEY := 200
+const MAX_SERVER_NAME := 100
 
 
 static func entry(game: String, content_id: String, path: String = PATH) -> Dictionary:
@@ -17,6 +23,9 @@ static func entry(game: String, content_id: String, path: String = PATH) -> Dict
 	return {
 		"values": e.get("values", {}) if e.get("values") is Dictionary else {},
 		"enabled": e.get("enabled") if e.get("enabled") is bool else null,
+		"servers": clean_servers(e.get("servers")),
+		# Never set nor pulled: sync leaves the account's `servers` alone.
+		"has_servers": e.has("servers"),
 		"dirty": bool(e.get("dirty", false)),
 		"version": int(e.get("version", 0)),
 	}
@@ -40,17 +49,88 @@ static func save(game: String, content_id: String, values: Dictionary, enabled: 
 	return _write(game, content_id, e, path)
 
 
+## Limits the item to servers, or null for the default (every server and solo).
+static func set_servers(game: String, content_id: String, servers: Variant,
+		path: String = PATH) -> GSResult:
+	var e := entry(game, content_id, path)
+	e["servers"] = clean_servers(servers)
+	e["has_servers"] = true
+	e["dirty"] = true
+	return _write(game, content_id, e, path)
+
+
+## A join to server [param key] required this pack. Without a subscription or a choice of servers it
+## becomes on for that server only; a server list gains the server; "all servers" stays as it is.
+static func record_server(game: String, content_id: String, key: String, server_name: String,
+		subscribed: bool, path: String = PATH) -> void:
+	if key == "":
+		return
+	var now: Variant = entry(game, content_id, path)["servers"]
+	var list: Array = []
+	if now == null:
+		if subscribed:
+			return
+	elif now["mode"] == MODE_ALL:
+		return
+	else:
+		list = (now["list"] as Array).duplicate(true)
+		for server: Dictionary in list:
+			if server["key"] == key.left(MAX_SERVER_KEY):
+				return
+	# A full list forgets the oldest server a join added, never one the player chose.
+	if list.size() >= MAX_SERVERS:
+		for i in list.size():
+			if list[i]["from_server"]:
+				list.remove_at(i)
+				break
+	list.append({"key": key, "name": server_name, "from_server": true})
+	set_servers(game, content_id, {"mode": MODE_ONLY, "list": list}, path)
+
+
+## [param raw] as a valid [code]servers[/code] value, or null. Over-long and extra entries are cut.
+static func clean_servers(raw: Variant) -> Variant:
+	if not raw is Dictionary or not (raw as Dictionary).get("mode") in [MODE_ALL, MODE_ONLY]:
+		return null
+	var list: Array = []
+	var given: Variant = raw.get("list", [])
+	for server: Variant in (given if given is Array else []):
+		if list.size() >= MAX_SERVERS:
+			break
+		if not server is Dictionary or str(server.get("key", "")) == "":
+			continue
+		list.append({
+			"key": str(server["key"]).left(MAX_SERVER_KEY),
+			"name": str(server.get("name", "")).left(MAX_SERVER_NAME),
+			"from_server": server.get("from_server") == true,
+		})
+	return {"mode": str(raw["mode"]), "list": list}
+
+
+## Whether [param servers] has the item on for server [param key] ("" is solo).
+static func on_for_server(servers: Variant, key: String) -> bool:
+	if not servers is Dictionary or servers.get("mode") != MODE_ONLY:
+		return true
+	for server: Dictionary in servers.get("list", []):
+		if key != "" and server.get("key") == key.left(MAX_SERVER_KEY):
+			return true
+	return false
+
+
 ## The account's copy. Refused (false) while a local change is still waiting to be sent.
 static func apply_account(game: String, content_id: String, values: Dictionary, enabled: Variant,
-		version: int, path: String = PATH) -> bool:
+		version: int, path: String = PATH, servers: Variant = false) -> bool:
 	var e := entry(game, content_id, path)
 	if e["dirty"]:
 		return false
 	var want: Variant = enabled if enabled is bool else null
-	if int(e["version"]) == version and e["values"] == values and e["enabled"] == want:
+	# Anything but null or a Dictionary means the account's answer carried no `servers`.
+	var has := typeof(servers) == TYPE_NIL or typeof(servers) == TYPE_DICTIONARY
+	var on: Variant = clean_servers(servers) if has else e["servers"]
+	if int(e["version"]) == version and e["values"] == values and e["enabled"] == want \
+			and e["servers"] == on and (e["has_servers"] or not has):
 		return true
-	return _write(game, content_id,
-		{"values": values, "enabled": want, "dirty": false, "version": version}, path).ok
+	return _write(game, content_id, {"values": values, "enabled": want, "servers": on,
+		"has_servers": has or e["has_servers"], "dirty": false, "version": version}, path).ok
 
 
 ## The account took what was sent. [param sent] is that entry: a change made since stays dirty.
@@ -58,7 +138,8 @@ static func mark_synced(game: String, content_id: String, sent: Dictionary, vers
 		path: String = PATH) -> void:
 	var e := entry(game, content_id, path)
 	e["version"] = version
-	e["dirty"] = e["values"] != sent.get("values") or e["enabled"] != sent.get("enabled")
+	e["dirty"] = e["values"] != sent.get("values") or e["enabled"] != sent.get("enabled") \
+		or e["servers"] != sent.get("servers")
 	_write(game, content_id, e, path)
 
 
@@ -81,7 +162,11 @@ static func _read(path: String) -> Dictionary:
 static func _write(game: String, content_id: String, e: Dictionary, path: String) -> GSResult:
 	var games := _read(path)
 	var of_game: Dictionary = games.get(game, {})
-	of_game[content_id] = e
+	var kept := e.duplicate()
+	if not kept.get("has_servers", false):
+		kept.erase("servers")
+	kept.erase("has_servers")
+	of_game[content_id] = kept
 	games[game] = of_game
 	var made := GSPaths.ensure_parent_dir(path)
 	if not made.ok:

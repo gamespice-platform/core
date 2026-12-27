@@ -54,8 +54,10 @@ Layered, later wins: the field's `default`, the player's value (account, or the 
 On this device: `GSItemSettingsStore`, `user://gs_cloud/workshop/item_settings.json`:
 
 ```json
-{"version": 1, "games": {"<game>": {"<content_id>": {"values": {}, "enabled": null, "dirty": false, "version": 0}}}}
+{"version": 1, "games": {"<game>": {"<content_id>": {"values": {}, "enabled": null, "servers": null, "dirty": false, "version": 0}}}}
 ```
+
+`servers` null (or absent) means every server and solo, else `{"mode": "all"|"only", "list": [{"key", "name", "from_server"}]}`: `only` is on for the listed servers and not in solo; `list` is kept but ignored with `all`. At most 100 entries, `key` 200 characters, `name` 100. The server key is the challenge's `join_audience`, else `server_id`, else the lowercased `host:port`. A join records each pack the server required (`record_server`): without a subscription or a server choice it is on for that server only.
 
 `enabled` null means the item's default. `dirty` marks a change the account has not taken; sync sends it, and the account's copy never overwrites it.
 
@@ -64,7 +66,7 @@ On this device: `GSItemSettingsStore`, `user://gs_cloud/workshop/item_settings.j
 `GET /api/app/v1/workshop/settings?game=<slug>` answers
 
 ```json
-{"game": "<slug>", "items": [{"content_id": "owner/pack", "values": {}, "enabled": null, "version": 3}]}
+{"game": "<slug>", "items": [{"content_id": "owner/pack", "values": {}, "enabled": null, "servers": null, "version": 3}]}
 ```
 
-`POST /api/app/v1/workshop/settings` with `{"game", "content_id", "values"?, "enabled"?, "version"?}` answers the saved item. `values` replaces all values (`{}` resets); an absent key leaves that part alone; `enabled` null restores the default. A stale `version` is a 409 carrying the current item in `error.details.item`; absent means overwrite. Values are checked against the pack's schema and unknown names are dropped.
+`POST /api/app/v1/workshop/settings` with `{"game", "content_id", "values"?, "enabled"?, "servers"?, "version"?}` answers the saved item. `values` replaces all values (`{}` resets); an absent key leaves that part alone; `enabled` or `servers` null restores the default. A stale `version` is a 409 carrying the current item in `error.details.item`; absent means overwrite. Values are checked against the pack's schema and unknown names are dropped.

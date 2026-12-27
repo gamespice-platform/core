@@ -33,6 +33,19 @@ func _ready() -> void:
 	_check("then the account wins", GSItemSettingsStore.apply_account("a", "o/p", {"mode": "add"}, null, 6, PATH))
 	_check("account value stored", GSItemSettingsStore.entry("a", "o/p", PATH)["values"] == {"mode": "add"})
 
+	var store := GSItemSettingsStore
+	_check("untouched servers are not sent", not store.entry("a", "o/p", PATH)["has_servers"])
+	store.record_server("a", "o/s", "key:1", "One", false, PATH)
+	store.record_server("a", "o/s", "key:2", "Two", false, PATH)
+	var on: Variant = store.entry("a", "o/s", PATH)["servers"]
+	_check("a join limits it to those servers", on["mode"] == "only" and on["list"].size() == 2)
+	_check("on there", store.on_for_server(on, "key:2"))
+	_check("off elsewhere and in solo",
+		not store.on_for_server(on, "key:3") and not store.on_for_server(on, ""))
+	store.record_server("a", "o/sub", "key:1", "One", true, PATH)
+	_check("a subscription stays everywhere", store.entry("a", "o/sub", PATH)["servers"] == null)
+	_check("unknown mode is the default", store.clean_servers({"mode": "some"}) == null)
+
 	print("item_settings_selftest: %s" % ("FAIL" if _failed else "PASS"))
 	get_tree().quit(1 if _failed else 0)
 
