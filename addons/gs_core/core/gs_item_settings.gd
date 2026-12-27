@@ -11,6 +11,10 @@ const FRAGMENT_FILE := "item_settings.json"
 ## A game lists the items it ships with in the [code]items[/code] key of its root provides.json.
 const GAME_FILE := "res://provides.json"
 const TYPES: Array[String] = ["bool", "int", "float", "string"]
+## The most a pack may declare: its schema is someone else's data, drawn on the player's screen.
+const MAX_FIELDS := 64
+const MAX_ENUM := 64
+const MAX_TEXT := 400
 const _KEEP: Array[String] = ["label", "description", "group", "unit", "min", "max", "step", "enum",
 	"enum_labels", "visible_if", "games", "max_length"]
 
@@ -23,6 +27,8 @@ static func fields_for(raw: Variant, game: String = "") -> Array[Dictionary]:
 		return out
 	var seen := {}
 	for entry: Variant in raw:
+		if out.size() >= MAX_FIELDS:
+			break
 		if not entry is Dictionary or field_error(entry as Dictionary) != "":
 			continue
 		var field: Dictionary = entry
@@ -51,20 +57,32 @@ static func field_error(field: Dictionary) -> String:
 	var type := str(field.get("type", "bool"))
 	if not TYPES.has(type):
 		return "%s: type '%s' is not one of %s" % [name, type, ", ".join(TYPES)]
-	if field.has("enum") and (type != "string" or not field["enum"] is Array or (field["enum"] as Array).is_empty()):
-		return "%s: enum must be a non-empty list on a string setting" % name
+	if field.has("enum") and (type != "string" or not field["enum"] is Array
+			or (field["enum"] as Array).is_empty() or (field["enum"] as Array).size() > MAX_ENUM):
+		return "%s: enum must be a list of 1 to %d values on a string setting" % [name, MAX_ENUM]
 	for key: String in ["min", "max", "step"]:
 		if field.has(key) and not (field[key] is int or field[key] is float):
 			return "%s: %s must be a number" % [name, key]
 	for key: String in ["label", "description", "group", "unit"]:
-		if field.has(key) and not field[key] is String:
-			return "%s: %s must be text" % [name, key]
+		if field.has(key) and (not field[key] is String or (field[key] as String).length() > MAX_TEXT):
+			return "%s: %s must be text of at most %d characters" % [name, key, MAX_TEXT]
+	var limit: Variant = field.get("max_length", 200)
+	if not (limit is int or limit is float) or limit < 1:
+		return "%s: max_length must be a number above 0" % name
+	if type == "string" and field.has("enum"):
+		for value: Variant in field["enum"]:
+			if not value is String or (value as String).length() > MAX_TEXT:
+				return "%s: every enum value must be text of at most %d characters" % [name, MAX_TEXT]
 	if field.has("visible_if") and not field["visible_if"] is Dictionary:
 		return "%s: visible_if must be an object" % name
 	if field.has("games") and not field["games"] is Array:
 		return "%s: games must be a list" % name
-	if field.has("enum_labels") and not field["enum_labels"] is Dictionary:
-		return "%s: enum_labels must be an object of value to text" % name
+	if field.has("enum_labels"):
+		if not field["enum_labels"] is Dictionary:
+			return "%s: enum_labels must be an object of value to text" % name
+		for shown: Variant in (field["enum_labels"] as Dictionary).values():
+			if not shown is String or (shown as String).length() > MAX_TEXT:
+				return "%s: every enum label must be text of at most %d characters" % [name, MAX_TEXT]
 	if not field.has("default") or coerce(field, field["default"]) == null:
 		return "%s: needs a default that fits its type and limits" % name
 	return ""

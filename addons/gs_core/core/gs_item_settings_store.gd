@@ -8,7 +8,8 @@ extends RefCounted
 ## account has not taken yet, which the server's copy never overwrites; [code]touched[/code] names the
 ## keys changed here, the only ones a sync sends (the account keeps what is omitted).
 ##
-## The menu writes it, sync (GameSpice Cloud) pushes and pulls it, the game reads it.
+## The menu writes it, sync (GameSpice Cloud) pushes and pulls it, the game reads it. The choices belong
+## to one account at a time: [method claim] swaps them when another one signs in on this device.
 
 const PATH := "user://gs_cloud/workshop/item_settings.json"
 const MODE_ALL := "all"
@@ -16,10 +17,41 @@ const MODE_ONLY := "only"
 const MAX_SERVERS := 100
 const MAX_SERVER_KEY := 200
 const MAX_SERVER_NAME := 100
+## How many other accounts' choices are kept for when they sign in again, the latest first.
+const MAX_ACCOUNTS := 8
+
+
+## Makes [param account] (the user's id, bare or as `provider:id`; "" for a guest) the owner of the stored choices. What was
+## chosen before anyone signed in goes to the first account; another account's choices are put aside
+## until it is back, so they are neither shown to, nor sent for, this one. A guest changes nothing.
+static func claim(account: String, path: String = PATH) -> void:
+	# One spelling: the sign-in says `backbone:<id>`, the site's answers `<id>`.
+	account = account.substr(account.rfind(":") + 1)
+	var doc := _read_doc(path)
+	var owner := str(doc.get("owner", ""))
+	if account == "" or owner == account:
+		return
+	var aside: Array = []
+	var games: Dictionary = doc["games"]
+	if owner != "":
+		if not games.is_empty():
+			aside.append({"account": owner, "games": games})
+		games = {}
+	for kept: Variant in doc["accounts"]:
+		if not kept is Dictionary or not (kept as Dictionary).get("games") is Dictionary:
+			continue
+		if str(kept.get("account", "")) == account:
+			games = kept["games"]
+		elif aside.size() < MAX_ACCOUNTS:
+			aside.append(kept)
+	doc["owner"] = account
+	doc["accounts"] = aside
+	doc["games"] = games
+	_write_doc(doc, path)
 
 
 static func entry(game: String, content_id: String, path: String = PATH) -> Dictionary:
-	var found: Variant = (_read(path).get(game, {}) as Dictionary).get(content_id, {})
+	var found: Variant = _game(path, game).get(content_id, {})
 	var e: Dictionary = found if found is Dictionary else {}
 	return {
 		"values": e.get("values", {}) if e.get("values") is Dictionary else {},
@@ -36,7 +68,7 @@ static func entry(game: String, content_id: String, path: String = PATH) -> Dict
 ## content_id -> entry for [param game].
 static func entries(game: String, path: String = PATH) -> Dictionary:
 	var out := {}
-	for content_id: String in (_read(path).get(game, {}) as Dictionary):
+	for content_id: String in _game(path, game):
 		out[content_id] = entry(game, content_id, path)
 	return out
 
@@ -54,6 +86,18 @@ static func save(game: String, content_id: String, values: Dictionary, enabled: 
 	e["values"] = values
 	e["enabled"] = want
 	return _write(game, content_id, e, path)
+
+
+## Drops this device's choice of servers unsent, as if none had ever been made.
+static func forget_servers(game: String, content_id: String, path: String = PATH) -> void:
+	var e := entry(game, content_id, path)
+	if not e["has_servers"]:
+		return
+	e["servers"] = null
+	e["has_servers"] = false
+	(e["touched"] as Array).erase("servers")
+	e["dirty"] = not (e["touched"] as Array).is_empty()
+	_write(game, content_id, e, path)
 
 
 ## Limits the item to servers, or null for the default (every server and solo).
@@ -92,6 +136,8 @@ static func record_server(game: String, content_id: String, key: Variant, server
 			if list[i]["from_server"]:
 				list.remove_at(i)
 				break
+		if list.size() >= MAX_SERVERS:
+			return
 	list.append({"key": keys[0], "name": server_name, "from_server": true})
 	set_servers(game, content_id, {"mode": MODE_ONLY, "list": list}, path)
 
@@ -176,19 +222,29 @@ static func _touch(e: Dictionary, key: String) -> void:
 	e["dirty"] = true
 
 
-static func _read(path: String) -> Dictionary:
-	if not FileAccess.file_exists(path):
-		return {}
-	var read := GSPaths.read_json(path)
-	if not read.ok or not read.value is Dictionary:
-		return {}
-	var games: Variant = (read.value as Dictionary).get("games", {})
-	return games if games is Dictionary else {}
+static func _game(path: String, game: String) -> Dictionary:
+	var found: Variant = (_read_doc(path)["games"] as Dictionary).get(game)
+	return found if found is Dictionary else {}
+
+
+## The whole file, with [code]games[/code] and [code]accounts[/code] always there.
+static func _read_doc(path: String) -> Dictionary:
+	var doc := {}
+	if FileAccess.file_exists(path):
+		var read := GSPaths.read_json(path)
+		if read.ok and read.value is Dictionary:
+			doc = read.value
+	if not doc.get("games") is Dictionary:
+		doc["games"] = {}
+	if not doc.get("accounts") is Array:
+		doc["accounts"] = []
+	return doc
 
 
 static func _write(game: String, content_id: String, e: Dictionary, path: String) -> GSResult:
-	var games := _read(path)
-	var of_game: Dictionary = games.get(game, {})
+	var doc := _read_doc(path)
+	var games: Dictionary = doc["games"]
+	var of_game: Dictionary = games[game] if games.get(game) is Dictionary else {}
 	var kept := e.duplicate()
 	if not kept.get("has_servers", false):
 		kept.erase("servers")
@@ -197,10 +253,17 @@ static func _write(game: String, content_id: String, e: Dictionary, path: String
 		kept.erase("touched")
 	of_game[content_id] = kept
 	games[game] = of_game
+	return _write_doc(doc, path)
+
+
+static func _write_doc(doc: Dictionary, path: String) -> GSResult:
 	var made := GSPaths.ensure_parent_dir(path)
 	if not made.ok:
 		return made
-	var wrote := GSPaths.write_json(path, {"version": 1, "games": games})
+	doc["version"] = 1
+	if (doc["accounts"] as Array).is_empty():
+		doc.erase("accounts")
+	var wrote := GSPaths.write_json(path, doc)
 	if wrote.ok:
 		GSWeb.sync_filesystem()
 	return wrote

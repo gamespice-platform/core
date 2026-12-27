@@ -54,10 +54,13 @@ Layered, later wins: the field's `default`, the player's value (account, or the 
 On this device: `GSItemSettingsStore`, `user://gs_cloud/workshop/item_settings.json`:
 
 ```json
-{"version": 1, "games": {"<game>": {"<content_id>": {"values": {}, "enabled": null, "servers": null, "dirty": false, "version": 0}}}}
+{"version": 1, "games": {"<game>": {"<content_id>": {"values": {}, "enabled": null, "servers": null, "dirty": false, "touched": [], "version": 0}}},
+ "owner": "<account>", "accounts": [{"account": "<another>", "games": {}}]}
 ```
 
-`servers` null (or absent) means every server and solo, else `{"mode": "all"|"only", "list": [{"key", "name", "from_server"}]}`: `only` is on for the listed servers and not in solo; `list` is kept but ignored with `all`. At most 100 entries, `key` 200 characters, `name` 100. The server key is the challenge's `join_audience (a server is matched by any of its join_audience, server_id or lowercased host:port; new entries use the first)`, else `server_id`, else the lowercased `host:port`. A join records each pack the server required (`record_server`): without a subscription or a server choice it is on for that server only.
+`touched` lists the parts changed here (`values`, `enabled`, `servers`), the only ones sync sends; absent when empty. `claim(account)` runs when a player signs in: another account's choices are put aside in `accounts` (the latest 8) and come back with it. Choices made before anyone signed in go to the first account that does; signing out leaves them in place.
+
+`servers` null (or absent) means every server and solo, else `{"mode": "all"|"only", "list": [{"key", "name", "from_server"}]}`: `only` is on for the listed servers and not in solo; `list` is kept but ignored with `all`. At most 100 entries, `key` 200 characters, `name` 100. A new entry's key is the challenge's `join_audience`, else its `server_id`, else the lowercased `host:port`; a server matches an entry holding any of the three. A join records each pack the server required (`record_server`): without a subscription or a server choice it is on for that server only.
 
 `enabled` null means the item's default. `dirty` marks a change the account has not taken; sync sends it, and the account's copy never overwrites it.
 

@@ -106,3 +106,4 @@ A pack says what it needs at its root: `{"format": 1, "addons": {"gs_net": 3}}`.
 - 71: GSTransportDual.trust_proxy_address: a WebSocket client behind a reverse proxy on the same machine is known by the proxy's X-Real-IP header.
 - 72: GSSpool (`for_client`, `open`, `recover`, `save`): reports not sent yet, kept in `user://` so the next start of the server can send them.
 - 73: `GSItemSettings` and `GSItemSettingsStore`: the settings a workshop item ships with and the player's choices per game; [item-settings.md](item-settings.md).
+- 74: `GSItemSettingsStore.claim` (one account's choices at a time on a shared device) and `forget_servers`; a schema is capped (64 fields, 64 enum values, 400 characters a text).
