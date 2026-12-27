@@ -57,7 +57,7 @@ On this device: `GSItemSettingsStore`, `user://gs_cloud/workshop/item_settings.j
 {"version": 1, "games": {"<game>": {"<content_id>": {"values": {}, "enabled": null, "servers": null, "dirty": false, "version": 0}}}}
 ```
 
-`servers` null (or absent) means every server and solo, else `{"mode": "all"|"only", "list": [{"key", "name", "from_server"}]}`: `only` is on for the listed servers and not in solo; `list` is kept but ignored with `all`. At most 100 entries, `key` 200 characters, `name` 100. The server key is the challenge's `join_audience`, else `server_id`, else the lowercased `host:port`. A join records each pack the server required (`record_server`): without a subscription or a server choice it is on for that server only.
+`servers` null (or absent) means every server and solo, else `{"mode": "all"|"only", "list": [{"key", "name", "from_server"}]}`: `only` is on for the listed servers and not in solo; `list` is kept but ignored with `all`. At most 100 entries, `key` 200 characters, `name` 100. The server key is the challenge's `join_audience (a server is matched by any of its join_audience, server_id or lowercased host:port; new entries use the first)`, else `server_id`, else the lowercased `host:port`. A join records each pack the server required (`record_server`): without a subscription or a server choice it is on for that server only.
 
 `enabled` null means the item's default. `dirty` marks a change the account has not taken; sync sends it, and the account's copy never overwrites it.
 

@@ -61,9 +61,11 @@ static func set_servers(game: String, content_id: String, servers: Variant,
 
 ## A join to server [param key] required this pack. Without a subscription or a choice of servers it
 ## becomes on for that server only; a server list gains the server; "all servers" stays as it is.
-static func record_server(game: String, content_id: String, key: String, server_name: String,
+## [param key] is one key or every alias of the server, the one to record first.
+static func record_server(game: String, content_id: String, key: Variant, server_name: String,
 		subscribed: bool, path: String = PATH) -> void:
-	if key == "":
+	var keys := server_aliases(key)
+	if keys.is_empty():
 		return
 	var now: Variant = entry(game, content_id, path)["servers"]
 	var list: Array = []
@@ -75,7 +77,7 @@ static func record_server(game: String, content_id: String, key: String, server_
 	else:
 		list = (now["list"] as Array).duplicate(true)
 		for server: Dictionary in list:
-			if server["key"] == key.left(MAX_SERVER_KEY):
+			if server["key"] in keys:
 				return
 	# A full list forgets the oldest server a join added, never one the player chose.
 	if list.size() >= MAX_SERVERS:
@@ -83,7 +85,7 @@ static func record_server(game: String, content_id: String, key: String, server_
 			if list[i]["from_server"]:
 				list.remove_at(i)
 				break
-	list.append({"key": key, "name": server_name, "from_server": true})
+	list.append({"key": keys[0], "name": server_name, "from_server": true})
 	set_servers(game, content_id, {"mode": MODE_ONLY, "list": list}, path)
 
 
@@ -107,13 +109,23 @@ static func clean_servers(raw: Variant) -> Variant:
 
 
 ## Whether [param servers] has the item on for server [param key] ("" is solo).
-static func on_for_server(servers: Variant, key: String) -> bool:
+static func on_for_server(servers: Variant, key: Variant) -> bool:
 	if not servers is Dictionary or servers.get("mode") != MODE_ONLY:
 		return true
 	for server: Dictionary in servers.get("list", []):
-		if key != "" and server.get("key") == key.left(MAX_SERVER_KEY):
+		if server.get("key") in server_aliases(key):
 			return true
 	return false
+
+
+## A server is known by up to three keys (join audience, server id, host:port): [param key] is one
+## of them or all, as a list. Empty (solo) gives none.
+static func server_aliases(key: Variant) -> PackedStringArray:
+	var out := PackedStringArray()
+	for one: String in (PackedStringArray([key]) if key is String else PackedStringArray(key)):
+		if one != "":
+			out.append(one.left(MAX_SERVER_KEY))
+	return out
 
 
 ## The account's copy. Refused (false) while a local change is still waiting to be sent.
