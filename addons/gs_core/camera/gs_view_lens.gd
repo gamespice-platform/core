@@ -29,10 +29,14 @@ static func lens_scale(camera: float, hands: float) -> float:
 ## Runs in gs-sim's GSSimViewLens; without the library the model is left as it stands.
 static func apply(model: Node3D, camera: Camera3D, hands: float, depth_comp: float = 1.0, extra_z: float = 0.0) -> void:
 	if not _asked:
-		_asked = true
-		_native = GSNativeHooks.make(&"GSSimViewLens", "no view model lens")
+		_bind_native()
 	if _native != null:
 		_native.apply(model, camera, hands, depth_comp, extra_z)  # perf-lint: allow dynamic_call one native call does the whole step
+
+
+static func _bind_native() -> void:
+	_asked = true
+	_native = GSNativeHooks.make(&"GSSimViewLens", "no view model lens")
 
 
 static var _native: RefCounted = null
