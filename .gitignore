@@ -13,3 +13,6 @@ Thumbs.db
 # Editor
 *.tmp
 *.swp
+
+# gs-sim: the native library this addon calls (built by its ci/install.sh).
+/addons/gs_sim
