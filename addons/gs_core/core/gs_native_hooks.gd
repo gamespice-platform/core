@@ -38,14 +38,42 @@ static func overridden(owner: Object, base: Script, hooks: PackedStringArray, sy
 	return not _found[key].is_empty()
 
 
+## Reports, once per script and as an error, the [param methods] of [param base] that [param owner]'s script overrides
+## although [param system] runs in GameSpice Sim and has no place left to call them; [param instead] says what to
+## override. For a method whose step is gone: one the native loop can still ask belongs in [method overridden].
+static func moved(owner: Object, base: Script, methods: PackedStringArray, system: String, instead: String) -> void:
+	var script: Script = owner.get_script()
+	if script == null or base == null or script == base:
+		return
+	var key := "moved %s:%d" % [system, script.get_instance_id()]
+	if _found.has(key):
+		return
+	_found[key] = overrides(script, base, methods)
+	if not _found[key].is_empty():
+		GSLog.error(CHANNEL, "a game script overrides methods that no longer run: this system moved to GameSpice Sim", {
+			"system": system, "script": script.resource_path, "methods": ", ".join(_found[key]), "instead": instead})
+
+
+## The script named [param file] ("dr_course.gd") in [param owner]'s script chain, or null. For a script that cannot
+## preload the one extending it.
+static func stock(owner: Object, file: String) -> Script:
+	var found: Script = null
+	var script: Script = owner.get_script()
+	while script != null:
+		if script.resource_path.get_file() == file:
+			found = script
+		script = script.get_base_script()
+	return found
+
+
 ## Which of [param hooks] [param script] defines again over [param base]. [method Script.get_script_method_list] lists a
 ## method once per script that defines it, so an override counts one more than the base's.
 static func overrides(script: Script, base: Script, hooks: PackedStringArray) -> PackedStringArray:
 	var out := PackedStringArray()
 	var own := _counts(script, hooks)
-	var stock := _counts(base, hooks)
+	var before := _counts(base, hooks)
 	for i in hooks.size():
-		if own[i] > stock[i]:
+		if own[i] > before[i]:
 			out.append(hooks[i])
 	return out
 

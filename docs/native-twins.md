@@ -39,3 +39,5 @@ Methods the twin does not replace need no check, and signals, exported settings 
 **Skips are visible.** With the class absent `compare` returns `skipped`, so the suite passes on a machine without the library and says the native half did not run. On a machine that must have it (CI after `ci/install.sh`) set `GS_NATIVE_REQUIRED=1`: a skip then fails.
 
 **Where the code goes.** The kernel in a pure crate under gs-sim's `rust/crates` (plain arrays in and out, covered by `cargo test`), engine types only in `gs-sim-gdext`, a row in gs-sim's `GSSim.MODULES` and `docs/design.md`, and the parity suite beside the script original.
+
+**A step that has no place left.** `GSNativeHooks.moved(owner, stock, methods, system, instead)` reports as an error, once per script, the overrides of methods the native loop cannot call any more, and what to override instead; `GSNativeHooks.stock(owner, file)` finds the stock script by file name. An override is called, or it is reported; it is never dropped without a word.
