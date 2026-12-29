@@ -6,6 +6,12 @@ This is the base GameSpice addon, MIT licensed and built with Claude Code. It ha
 
 It targets desktop (Windows, macOS, Linux), mobile (Android, iOS) and the web from one codebase. Browser limits are handled in the code, not hidden.
 
+## What it looks like
+
+![The loading cover and the corner progress indicator](https://raw.githubusercontent.com/gamespice-platform/core/main/docs/loading.jpg)
+
+The loading cover and the corner progress indicator, in a demo scene with placeholder data.
+
 ## Install / Getting started
 
 1. Copy `addons/gs_core/` into your project.
