@@ -100,9 +100,10 @@ func get_hit_length() -> float:
 	return _length
 
 
+# native-twin: GSSimCameraProbe.boom
 func _process(delta: float) -> void:
-	if auto_place:
-		place(delta)
+	if not probe.is_free:
+		probe._native.call(&"boom", self, probe, delta, true)  # perf-lint: allow dynamic_call optional native class, once a frame
 
 
 ## Places the children now, without easing: after a cut.
@@ -113,20 +114,17 @@ func force_update() -> void:
 
 ## Places the children for a frame of [param delta] seconds. Called by the boom itself
 ## unless [member auto_place] is off.
+# native-twin: GSSimCameraProbe.boom
 func place(delta: float) -> void:
-	if not is_inside_tree():
-		return
-
-	if probe.world == null:
-		probe.world = get_world_3d()
-
-	_length = probe.place(self, wanted_global(), delta)
+	if not probe.is_free:
+		probe._native.call(&"boom", self, probe, delta, false)  # perf-lint: allow dynamic_call optional native class, once a frame
 
 
 ## With no library to place them each frame, the children stand where the camera would be with nothing in the way.
 func _rest() -> void:
 	if probe == null or not probe.is_free or not is_inside_tree():
 		return
+	_length = global_position.distance_to(wanted_global())
 	for child in get_children():
 		if child is Node3D:
 			(child as Node3D).position = to_local(wanted_global())

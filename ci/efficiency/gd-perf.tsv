@@ -1,7 +1,6 @@
 # gd-perf
 # Baselines only shrink: scripts/<gate> --update lowers or drops entries and refuses to add.
 addons/gs_core/camera/gs_camera_boom.gd::describe::untyped_array	1
-addons/gs_core/camera/gs_camera_boom.gd::place::singleton_lookup	1
 addons/gs_core/camera/gs_camera_fade.gd::_analytic::untyped_array	1
 addons/gs_core/camera/gs_camera_fade.gd::_world::singleton_lookup	1
 addons/gs_core/camera/gs_camera_fade.gd::describe::untyped_array	1

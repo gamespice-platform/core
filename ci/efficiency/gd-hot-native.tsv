@@ -1,15 +1,12 @@
 # gd-native
 # Baselines only shrink: scripts/<gate> --update lowers or drops entries and refuses to add.
-addons/gs_core/camera/gs_camera_boom.gd::_process::hot_gdscript	2
 addons/gs_core/camera/gs_camera_boom.gd::add_excluded_object::hot_gdscript	1
 addons/gs_core/camera/gs_camera_boom.gd::exclude_ancestors::hot_gdscript	6
 addons/gs_core/camera/gs_camera_boom.gd::force_update::hot_gdscript	2
 addons/gs_core/camera/gs_camera_boom.gd::get_hit_length::hot_gdscript	1
-addons/gs_core/camera/gs_camera_boom.gd::place::hot_gdscript	5
 addons/gs_core/camera/gs_camera_boom.gd::remove_excluded_object::hot_gdscript	1
 addons/gs_core/camera/gs_camera_boom.gd::wanted_global::hot_gdscript	1
 addons/gs_core/camera/gs_camera_boom.gd::wanted_local::hot_gdscript	1
-addons/gs_core/camera/gs_camera_fade.gd::_process::hot_gdscript	7
 addons/gs_core/camera/gs_camera_fade.gd::_world::hot_gdscript	4
 addons/gs_core/camera/gs_camera_fade.gd::add_excluded_object::hot_gdscript	2
 addons/gs_core/camera/gs_camera_fade.gd::remove_excluded_object::hot_gdscript	1

@@ -67,18 +67,10 @@ func clear_excluded_objects() -> void:
 	_excluded.clear()
 
 
+# native-twin: GSSimCameraFade.frame
 func _process(delta: float) -> void:
-	var camera := get_parent() as Node3D
-
-	if camera == null or not camera.is_inside_tree():
-		return
-
-	var to := camera.global_position
-
-	if focus != null and is_instance_valid(focus) and focus.is_inside_tree():
-		to = focus.global_position
-
-	update(camera.global_position, to, delta)
+	if _native != null:
+		_native.call(&"frame", self, delta, _hooked)  # perf-lint: allow dynamic_call optional native class, once a frame
 
 
 ## One frame's fade, for a caller placing its own camera without this node's parent.
