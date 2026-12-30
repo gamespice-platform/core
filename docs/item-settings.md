@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Item settings
 
 Settings a workshop item ships with, changed by the player on the GameSpice site or in the game's Workshop menu. A choice belongs to **(player, item, game)**: the same pack can be set differently in two games.

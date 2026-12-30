@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Cameras that stay out of the level
 
 `camera/` holds what every third-person, chase, death and spectator camera in the family uses to stay out of walls and out of people. It is in GameSpice Core because the cameras that need it live in games and in addons that cannot depend on each other: GameSpice Player Controller's orbit rig, GameSpice Spectate's chase and death cameras (as a transform), and games such as the delivery game whose chase camera follows a vehicle and links no controller at all.

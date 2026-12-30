@@ -135,6 +135,13 @@ The whole collection is at [zeesgames.com](https://zeesgames.com).
 - [`docs/transports.md`](docs/transports.md): platform limits and the transports.
 - [`docs/randomness.md`](docs/randomness.md): reproducible randomness.
 - [`docs/engine-traps.md`](docs/engine-traps.md): engine traps core absorbs.
+- [`docs/camera.md`](docs/camera.md): camera/: why not SpringArm3D, the look-ahead sweep, fading people instead of colliding with them, the armed check.
+- [`docs/gs-profile-split.md`](docs/gs-profile-split.md): Done at API level 22: the profile classes moved to the GameSpice Profile addon, class names kept; what was skipped and why.
+- [`docs/http-server.md`](docs/http-server.md): GSHttpServer: what it is and is not, limits and status codes, routes, static files, TLS, secrets.
+- [`docs/item-settings.md`](docs/item-settings.md): workshop item settings: the item_settings.json format, layering, the account API.
+- [`docs/loading.md`](docs/loading.md): loading/: GSLoadGate (holds, requirements, freezing, the timeout), who covers the screen, GSLoadingCover, older shells.
+- [`docs/native-twins.md`](docs/native-twins.md): GSNativeParity: shipping a native twin behind a script original, the parity suite, skips and GS_NATIVE_REQUIRED.
+- [`docs/profile.md`](docs/profile.md): profile/: GSHitchLog, naming a lag spike from the frame split and counters.
 
 ## Status
 

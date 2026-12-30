@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Engine traps GameSpice Core exists to absorb
 
 Each of these parses cleanly, is silent off the path that hits it, and has cost the family a real bug. The family-wide list is [gdscript-hazards.md](../../../docs/gdscript-hazards.md).

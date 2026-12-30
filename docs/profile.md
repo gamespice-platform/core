@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # profile/
 
 `GSHitchLog` records every frame longer than `threshold_ms` and what changed in it, so a lag spike gets a name instead of a guess. Create one, set `threshold_ms`, call `start(get_tree())`, optionally `mark("label")` for events you know about, and print `report()` (or read `summary()` / `hitches`). Window it on a GPU: software GL makes every frame a hitch.

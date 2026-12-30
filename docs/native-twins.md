@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 How an addon ships a native (Rust GDExtension) twin of a hot script path without making the library a requirement. The one existing library is [GameSpice Sim](../../gs-sim/README.md); the helper is `GSNativeParity` (API level 40).
 
 **The rules.** The script original is the specification and the fallback. The twin gives the same answer to the bit. A caller reaches the native class only by name through `ClassDB` (`GSNativeParity.available(&"GSSimCrc")`, `ClassDB.instantiate`), never as a typed class, so scripts compile and run with no library. The library is never committed and a web export made with the plain template never carries it, so the web client always runs the script path; nothing else selects it.

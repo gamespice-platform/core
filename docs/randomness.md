@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Reproducible randomness (`random/`)
 
 `random/` was `gs-randomness`, a repository of its own, until it was folded in here. It belongs in GameSpice Core because **it could never have been optional**: it already depended on `GSConfig`, `GSError`, `GSLog`, `GSRegistry` and `GSResult`, and while it sat behind an extra addon nobody installed it. Determinism has to arrive with GameSpice Core or it does not arrive.

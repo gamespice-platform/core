@@ -1,10 +1,12 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Plan: splitting the profile classes out of GameSpice Core
 
 Status: GameSpice Core side done (API level 22) and the `gs-profile` repository exists with the classes; consumers' `requires` and the family lists are still to do. Below is the plan, then what was done differently.
 
 ## Why
 
-`GSProfileSet`, `GSProfile` and `GSProfileRuntime` (see [profiles.md](profiles.md)) are a per-entity config system with its own tiers, `extends`, folders and validation. Only the entity addons use them (gs-npc, gs-weapon, gs-player-class, gs-npc-ai-director, gs-menu, gs-spawn, gs-ui, gs-console, gs-net, gs-workbench), and gs-core is the foundation every addon requires. Each addition to the profile system is an API bump for the whole family. A separate `gs-profile` addon would let it version on its own.
+`GSProfileSet`, `GSProfile` and `GSProfileRuntime` (see [profiles.md](../../gs-profile/docs/profiles.md)) are a per-entity config system with its own tiers, `extends`, folders and validation. Only the entity addons use them (gs-npc, gs-weapon, gs-player-class, gs-npc-ai-director, gs-menu, gs-spawn, gs-ui, gs-console, gs-net, gs-workbench), and gs-core is the foundation every addon requires. Each addition to the profile system is an API bump for the whole family. A separate `gs-profile` addon would let it version on its own.
 
 ## Constraints
 

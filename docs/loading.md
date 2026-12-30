@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # `loading/`: the game is not ready to be seen yet
 
 `GSLoadGate` is one node a game holds closed while its level, camera and players arrive, and that lifts a cover once they have. `GSLoadingCover` is the plain cover it shows when nothing else covers the screen. `examples/load_gate_selftest` is the suite.

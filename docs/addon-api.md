@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Which addon API a build has: `GSAddonApi`
 
 **A delivered pack's scripts compile against the HOST's addons**, so a pack written against a newer addon than the client shell or server has does not fail with a sentence: it fails to parse mid-load, with an identifier that "is not declared in the current scope". `GSAddonApi` turns that into "This game needs GameSpice Net API level 3 or newer; this server has level 2.", asked before a single script in the pack is loaded (GameSpice Cloud asks between download and mount; GameSpice Server Deploy's installer asks before switching versions).

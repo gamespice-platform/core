@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Addon configuration: `cfg/addon/<addon_name>/*.yml`
 
 Every addon and pack keeps its tuning and settings in `cfg/addon/<addon_name>/`, and **all** `*.yml` files in that directory are read when the addon is installed in a game or server. `GSAddonConfig` is the reader; an addon calls it once and never opens a yml itself.
