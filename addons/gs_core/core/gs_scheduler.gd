@@ -102,11 +102,8 @@ func _resolved_thread_count() -> int:
 
 ## Queues a job. Returns it, so calls can be chained with [code]await[/code].
 func submit(job: GSJob) -> GSJob:
-	if job == null:
-		push_error("GSScheduler.submit(null)")
-		return job
-
-	if job.is_settled():
+	assert(job != null, "GSScheduler.submit(null)")
+	if job == null or job.is_settled():
 		return job
 
 	# Queued once, here or on any other scheduler: a job in the queue twice is a job two
@@ -116,6 +113,8 @@ func submit(job: GSJob) -> GSJob:
 		GSLog.warn(CHANNEL, "job submitted twice; it runs once", {"job": job.name})
 		return job
 	job._submitted = true
+	if not is_processing():
+		set_process(true)
 
 	if _threading_enabled() and job.is_thread_safe():
 		_mutex.lock()
@@ -194,11 +193,6 @@ func cancel_all() -> void:
 func _process(_delta: float) -> void:
 	_drain_completed()
 
-	if _main_queue.is_empty():
-		if is_idle():
-			idle.emit()
-		return
-
 	var budget := frame_budget_ms
 	if Time.get_ticks_msec() < _boost_until_ms:
 		budget = boost_budget_ms
@@ -232,6 +226,8 @@ func _process(_delta: float) -> void:
 			return
 
 	if is_idle():
+		# Runs only while a job is queued or on a worker: [method submit] starts it again.
+		set_process(false)
 		idle.emit()
 
 
