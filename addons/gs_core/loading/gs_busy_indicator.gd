@@ -1,5 +1,5 @@
 class_name GSBusyIndicator
-extends CanvasLayer
+extends GSSimBusyIndicatorNode
 
 ## A small bottom-right panel that says the game is still working: a progress bar, what it is doing, and "the game may stutter".
 ## It stays up while any source is busy (the gate, a content download, a mount, a world build) and afterwards until frames are steady.
@@ -275,127 +275,9 @@ func _start_tail() -> void:
 	_last_msec = _tail_start
 
 
-func _process(_delta: float) -> void:
-	var now := Time.get_ticks_msec()
-	if _service_wanted != &"" and _cloud == null and now - _poll_msec > 500:
-		_poll_msec = now
-		_try_service()
-	_follow_gate()
-	_follow_progress()
-	if _tail:
-		var frame := now - _last_msec
-		_steady = _steady + 1 if frame <= steady_msec else 0
-		if _steady >= steady_frames or now - _tail_start > int(max_tail_sec * 1000.0):
-			_tail = false
-			_apply()
-	_last_msec = now
-	if _shown != _wanted():
-		_apply()
-	elif _shown:
-		_refresh()
-
-
-func _follow_gate() -> void:
-	if _gate == null or not is_instance_valid(_gate) or not _gate.has_method(&"is_open"):
-		return
-	# A host's own cover already shows the gate's line and bar.
-	if _gate.has_meta(&"art_problem"):
-		show_art_problem(_gate.get_meta(&"art_problem"))
-		_gate.remove_meta(&"art_problem")
-	if bool(_gate.call(&"is_open")) or (_gate.has_method(&"is_hosted") and bool(_gate.call(&"is_hosted"))):
-		end(GATE_SOURCE)
-	else:
-		var f: float = _gate.call(&"progress")
-		var cur: Dictionary = _sources.get(GATE_SOURCE, {})
-		var text: String = _gate.call(&"status_text")
-		if not _sources.has(GATE_SOURCE) or f != float(cur["fraction"]) or text != cur["text"]:
-			begin(GATE_SOURCE, text, f)
-
-
-## Mirrors the newest [GSLoadProgress] stage as [constant PROGRESS_SOURCE] with a "12 of 40" detail; the line is rebuilt only when the
-## serial moved. A [constant GSLoadProgress.DOWNLOAD] stage is left to a bound content client, which already shows bytes and parts.
-func _follow_progress() -> void:
-	var stage := GSLoadProgress.stage()
-	if stage == &"" or (stage == GSLoadProgress.DOWNLOAD and _cloud != null):
-		if _sources.has(PROGRESS_SOURCE):
-			end(PROGRESS_SOURCE)
-		_progress_serial = -1
-		return
-	var serial := GSLoadProgress.serial()
-	if serial == _progress_serial and _sources.has(PROGRESS_SOURCE):
-		return
-	_progress_serial = serial
-	# One step has nothing to count (a pack mount is a single engine call): a moving bar, not an empty "0 of 1".
-	var countable := GSLoadProgress.total() != 1
-	begin(PROGRESS_SOURCE, GSLoadProgress.text(), GSLoadProgress.fraction() if countable else -1.0, GSLoadProgress.detail() if countable else "")
-
-
-func _top() -> Dictionary:
-	# Download detail wins the second line; the newest source names the work; the first with a fraction drives the bar.
-	var text := ""
-	var detail := ""
-	var fraction := -1.0
-	for r: StringName in _order:
-		var s: Dictionary = _sources[r]
-		var s_text: String = s["text"]
-		var s_detail: String = s["detail"]
-		if s_text != "":
-			text = s_text
-		if s_detail != "":
-			detail = s_detail
-		if float(s["fraction"]) >= 0.0:
-			fraction = float(s["fraction"])
-	if text == "" and _tail:
-		text = "Finishing up"
-	return {"text": text, "detail": detail, "fraction": fraction}
-
-
 ## True while a host's own cover is up (see [constant HOST_COVER_META]).
 static func host_cover_up() -> bool:
 	return bool(Engine.get_meta(HOST_COVER_META, false))
-
-
-## True in play (the bound gate is open): background downloads and mounts must not draw over the HUD.
-func _live_quiet() -> bool:
-	if blocks_play or _error != "" or _gate == null or not is_instance_valid(_gate) or not _gate.has_method(&"is_open"):
-		return false
-	return bool(_gate.call(&"is_open"))
-
-
-func _wanted() -> bool:
-	return (is_busy() or _tail or _error != "") and not host_cover_up() and not capture_suppressed and not _live_quiet()
-
-
-func _apply() -> void:
-	var show := _wanted()
-	if show != _shown:
-		_shown = show
-		visible = show
-		visibility_changed_to.emit(show)
-	if _shown:
-		_refresh()
-
-
-func _refresh() -> void:
-	if _panel == null:
-		return
-	var top := _top()
-	var top_text: String = top["text"]
-	var top_detail: String = top["detail"]
-	_status.text = top_text
-	_detail.text = top_detail
-	_detail.visible = _detail.text != ""
-	var fraction := float(top["fraction"])
-	_bar.visible = is_busy() or _tail
-	_bar.indeterminate = fraction < 0.0
-	if fraction >= 0.0:
-		_bar.value = clampf(fraction, 0.0, 1.0) * 100.0
-	_warning.text = warning_text
-	_warning.visible = (is_busy() or _tail) and warning_text != ""
-	_error_label.text = _error
-	_error_label.visible = _error != ""
-	_button.text = _error_action
-	_button.visible = _error != "" and _error_action != "" and action_fn.is_valid()
 
 
 func _build() -> void:

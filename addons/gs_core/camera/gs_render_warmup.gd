@@ -1,5 +1,5 @@
 class_name GSRenderWarmup
-extends Node3D
+extends GSSimRenderWarmupNode
 
 ## Draws every material a scene will need once, out of sight, so shaders compile under a cover (the
 ## Compatibility renderer compiles synchronously on first draw). Items sit on a tiny instance past the near plane.
@@ -549,18 +549,6 @@ static func _first_triangle(arrays: Array) -> Array:
 		moved.append(verts[v] - base)
 	out[Mesh.ARRAY_VERTEX] = moved
 	return out
-
-
-func _process(_delta: float) -> void:
-	if follow_camera and _started and not _done:
-		_follow()
-	if _own_stage_cam != null and is_instance_valid(_own_stage_src):
-		_own_stage_cam.global_transform = _own_stage_src.global_transform
-	# Never drawn (headless, a hidden window): give up rather than hold a cover up.
-	if _started and not _done and Time.get_ticks_msec() - _start_msec > int(timeout_sec * 1000.0):
-		_finish()
-	elif _started and not _done and _items.is_empty() and Time.get_ticks_msec() > _start_msec:
-		_finish()
 
 
 ## Names the items of the round just drawn (resource path, else class and name) for the slow-round line.

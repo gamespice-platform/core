@@ -1,4 +1,4 @@
-extends Node
+extends GSSimLoadGateNode
 
 ## Constants, signals, settings and state behind [GSLoadGate]; use [GSLoadGate].
 

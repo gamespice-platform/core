@@ -242,19 +242,6 @@ static func report_done(stage: StringName) -> void:
 	GSLoadProgress.finish(stage)
 
 
-## Re-emits progress when [GSLoadProgress] moved and no [method set_progress] line overrides it, at most every [constant PROGRESS_EMIT_MSEC].
-func _follow_progress() -> void:
-	var serial := GSLoadProgress.serial()
-	if serial == _progress_serial or _progress_text != "":
-		return
-	var now := Time.get_ticks_msec()
-	if now - _progress_emit_msec < PROGRESS_EMIT_MSEC:
-		return
-	_progress_serial = serial
-	_progress_emit_msec = now
-	_emit_progress()
-
-
 ## Materials and meshes to draw once under the cover besides what is in the tree when it
 ## opens: weapons, effects, other players' models.
 func warm_up(items: Array) -> void:
@@ -379,40 +366,6 @@ func _close() -> void:
 		closed.emit()
 
 
-func _process(_delta: float) -> void:
-	if _state != State.OPEN:
-		_keep_audio_muted()
-		_follow_progress()
-	match _state:
-		State.CLOSED:
-			_poll_requires()
-			if not _order.is_empty() and _past_timeout():
-				_timed_out.assign(_order)
-				_log_timeout()
-				_holds.clear()
-				_requires.clear()
-				_order.clear()
-				_emit_progress()
-			if _order.is_empty() and _settled >= settle_physics_frames and not _settling:
-				if _settle_done or settle_frames <= 0 or not _begin_settle():
-					_begin_warming()
-		State.WARMING:
-			if not is_hosted() and _warmup == null:
-				_open()  # the host went away mid-warm-up
-			elif is_hosted() and Time.get_ticks_msec() - _host_wait_msec > int(host_wait_sec * 1000.0):
-				GSLog.warn(CHANNEL, "the host did not finish its warm-up in time; opening", {"seconds": host_wait_sec})
-				_open()
-
-
-## Whether the held steps have run out of time: [member timeout_sec] after the closing, the last
-## [method advance] or the last bytes of a download ([method GSLoadProgress.note_arrival]), never more than [member timeout_ceiling_sec] (0 = none) after the closing.
-func _past_timeout() -> bool:
-	var now := Time.get_ticks_msec()
-	if now - maxi(_closed_msec, maxi(_advanced_msec, GSLoadProgress.arrived_msec())) > int(timeout_sec * 1000.0):
-		return true
-	return timeout_ceiling_sec > 0.0 and now - _closed_msec > int(maxf(timeout_ceiling_sec, timeout_sec) * 1000.0)
-
-
 ## An error, naming the step the cover was saying: a step that never finishes (a script that did not compile, a signal that never came) must not read as a quiet warning.
 func _log_timeout() -> void:
 	var step := status_text()
@@ -420,23 +373,6 @@ func _log_timeout() -> void:
 		"seconds": timeout_sec, "closed_for_sec": (Time.get_ticks_msec() - _closed_msec) / 1000.0,
 		"step": step, "still_held": _reason_strings(),
 	})
-
-
-func _physics_process(_delta: float) -> void:
-	if _state != State.CLOSED:
-		return
-	if not _order.is_empty():
-		_settled = 0
-	elif _settling:
-		_settle_ran += 1
-		_track_rest()
-		var rest := settle_until_rest and _settle_ran >= 2 and _bodies_at_rest()
-		if _settle_ran >= settle_frames or rest:
-			_settling = false
-			_settle_done = true
-			GSLog.debug(CHANNEL, "settled", {"frames": _settle_ran, "at_rest": rest})
-	else:
-		_settled += 1
 
 
 ## Restores the frozen nodes' processing with their input off. False when there is nothing
@@ -471,48 +407,6 @@ func _position_of(node: Node) -> Variant:
 	if node is Node2D:
 		return (node as Node2D).global_position
 	return null
-
-
-## Once per settling physics frame: counts consecutive frames each body held still.
-func _track_rest() -> void:
-	for id: int in _frozen:
-		var entry: Dictionary = _frozen[id]
-		if bool(entry.get("through_settle", false)):
-			continue
-		var node := (entry["ref"] as WeakRef).get_ref() as Node
-		if node == null:
-			continue
-		var pos: Variant = _position_of(node)
-		var last: Variant = entry.get("rest_pos")
-		if pos != null and last != null and pos.distance_to(last) < REST_EPSILON:
-			entry["still"] = int(entry.get("still", 0)) + 1
-		else:
-			entry["still"] = 0
-		entry["rest_pos"] = pos
-
-
-func _bodies_at_rest() -> bool:
-	for id: int in _frozen:
-		var entry: Dictionary = _frozen[id]
-		if bool(entry.get("through_settle", false)):
-			continue
-		var node := (entry["ref"] as WeakRef).get_ref() as Node
-		if node == null:
-			continue
-		if _position_of(node) == null:
-			continue
-		if int(entry.get("still", 0)) >= REST_FRAMES:
-			continue
-		if not node.has_method(&"is_on_floor") or not bool(node.call(&"is_on_floor")):
-			return false
-		var v: Variant = null
-		if &"velocity" in node:
-			v = node.get(&"velocity")
-		elif &"linear_velocity" in node:
-			v = node.get(&"linear_velocity")
-		if (v is Vector3 or v is Vector2) and v.length() > settle_rest_speed:
-			return false
-	return true
 
 
 ## Turns input off on [param node] and everything under it: event callbacks and an
@@ -564,19 +458,6 @@ func _release_input_of(id: int) -> void:
 		n.set(&"input_enabled", rec["enabled"])
 	if bool(rec["root"]) and n.has_meta(SETTLING_META):
 		n.remove_meta(SETTLING_META)
-
-
-func _poll_requires() -> void:
-	for reason: StringName in _requires.keys():
-		var fn: Callable = (_requires[reason] as Array)[0]
-		var done := true
-		if fn.is_valid():
-			done = bool(fn.call())
-		if done:
-			_requires.erase(reason)
-			_order.erase(reason)
-			GSLog.debug(CHANNEL, "requirement met", {"reason": String(reason)})
-			_emit_progress()
 
 
 func _has_camera() -> bool:
