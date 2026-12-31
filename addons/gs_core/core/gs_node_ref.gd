@@ -1,6 +1,6 @@
 @tool
 class_name GSNodeRef
-extends Resource
+extends GSSimNodeReference
 
 ## A configurable, inspector-editable description of "which node", so no gs-* component
 ## hardcodes a scene path. Resolution is cached per context node; call [method invalidate]
@@ -176,128 +176,9 @@ static func _class_name_of(value: Variant) -> StringName:
 
 
 
-## Finds the node. [param context] is the node asking, usually [code]self[/code]; it anchors
-## the relative modes and is the default parent for [constant OnMissing.CREATE].
-func resolve(context: Node) -> GSResult:
-	if context == null:
-		return GSResult.fail(
-			GSError.CODE_INVALID, "GSNodeRef.resolve() needs a context node."
-		)
-
-	var key := context.get_instance_id()
-	if _cache.has(key):
-		var cached: Node = _cache[key]
-		if is_instance_valid(cached) and cached.is_inside_tree():
-			return GSResult.success(cached)
-		_cache.erase(key)
-
-	var found := _find(context)
-
-	if found == null:
-		match on_missing:
-			OnMissing.NULL:
-				return GSResult.success(null)
-			OnMissing.CREATE:
-				var created := _create(context)
-				if not created.ok:
-					return created
-				found = created.value
-			_:
-				return GSResult.fail(
-					GSError.CODE_INVALID,
-					"Could not resolve node reference.",
-					describe()
-				)
-
-	if require_type != &"" and not _matches_type(found, require_type):
-		return GSResult.fail(
-			GSError.CODE_INVALID,
-			"Node '%s' is a %s, expected %s." % [
-				found.name, found.get_class(), require_type
-			],
-			describe()
-		)
-
-	_cache[key] = found
-	return GSResult.success(found)
-
-
-## [method resolve] without the result wrapper, for call sites that genuinely
-## have nothing to do about a failure. Logs at WARN and returns null.
-func resolve_or_null(context: Node, channel: String = "noderef") -> Node:
-	var res := resolve(context)
-	if not res.ok:
-		GSLog.warn(channel, res.error.message, {"ref": describe()})
-		return null
-	return res.value
-
-
 ## Drops cached resolutions. Call after re-parenting or swapping scenes.
 func invalidate() -> void:
 	_cache.clear()
-
-
-func _find(context: Node) -> Node:
-	match mode:
-		Mode.SELF:
-			return context
-
-		Mode.PARENT:
-			return context.get_parent()
-
-		Mode.RELATIVE:
-			if path.is_empty():
-				return null
-			return context.get_node_or_null(path)
-
-		Mode.ABSOLUTE:
-			if path.is_empty() or not context.is_inside_tree():
-				return null
-			return context.get_tree().root.get_node_or_null(path)
-
-		Mode.CURRENT_SCENE:
-			if not context.is_inside_tree():
-				return null
-			return context.get_tree().current_scene
-
-		Mode.GROUP:
-			if group == &"" or not context.is_inside_tree():
-				return null
-			return context.get_tree().get_first_node_in_group(group)
-
-		Mode.REGISTRY:
-			if service == &"":
-				return null
-			return GSRegistry.get_node_service(service)
-
-		Mode.ANCESTOR_OF_TYPE:
-			if type_name == &"":
-				return null
-			var p := context.get_parent()
-			while p != null:
-				if _matches_type(p, type_name):
-					return p
-				p = p.get_parent()
-			return null
-
-		Mode.DESCENDANT_OF_TYPE:
-			if type_name == &"":
-				return null
-			return _find_descendant(context, type_name)
-
-	return null
-
-
-## Breadth-first so the closest match wins; depth-first would retarget silently when a
-## scene is reordered.
-func _find_descendant(root: Node, wanted: StringName) -> Node:
-	var queue: Array[Node] = root.get_children()
-	while not queue.is_empty():
-		var n: Node = queue.pop_front()
-		if _matches_type(n, wanted):
-			return n
-		queue.append_array(n.get_children())
-	return null
 
 
 func _create(context: Node) -> GSResult:
@@ -361,24 +242,6 @@ func _create(context: Node) -> GSResult:
 	)
 
 	return GSResult.success(node)
-
-
-## Matches against the engine class, the script's [code]class_name[/code], and
-## the script's inheritance chain.
-func _matches_type(node: Node, wanted: StringName) -> bool:
-	if node.get_class() == String(wanted):
-		return true
-	if node.is_class(String(wanted)):
-		return true
-
-	var script: Variant = node.get_script()
-	while script is Script:
-		var s := script as Script
-		if s.get_global_name() == wanted:
-			return true
-		script = s.get_base_script()
-
-	return false
 
 
 func describe() -> String:
