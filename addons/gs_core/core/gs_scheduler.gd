@@ -1,6 +1,6 @@
 @tool
 class_name GSScheduler
-extends Node
+extends GSSimSchedulerNode
 
 ## Drives [GSJob]s inside a per-frame time budget, with optional worker threads.
 ## Thread-safe jobs go to a worker pool on desktop; on web, and for scene-tree jobs, everything is sliced on the main thread inside [member frame_budget_ms].
@@ -65,6 +65,7 @@ func _ready() -> void:
 		set_process(false)
 		return
 
+	set_process(false)
 	if _threading_enabled():
 		_start_threads()
 
@@ -190,47 +191,6 @@ func cancel_all() -> void:
 
 
 
-func _process(_delta: float) -> void:
-	_drain_completed()
-
-	var budget := frame_budget_ms
-	if Time.get_ticks_msec() < _boost_until_ms:
-		budget = boost_budget_ms
-
-	# usec rather than msec: a 2 ms budget measured in whole milliseconds is
-	# either 1 or 2, a 50% error.
-	var deadline := Time.get_ticks_usec() + int(budget * 1000.0)
-	var steps := 0
-
-	while not _main_queue.is_empty():
-		var job := _main_queue[0]
-
-		if job.is_settled():
-			_main_queue.pop_front()
-			_finish_job(job)
-			continue
-
-		var more := job.step()
-		steps += 1
-
-		if not more:
-			_main_queue.pop_front()
-			job.report_progress()
-			_finish_job(job)
-			continue
-
-		if steps % steps_per_budget_check == 0:
-			job.report_progress()
-		if Time.get_ticks_usec() >= deadline:
-			job.report_progress()
-			return
-
-	if is_idle():
-		# Runs only while a job is queued or on a worker: [method submit] starts it again.
-		set_process(false)
-		idle.emit()
-
-
 func _finish_job(job: GSJob) -> void:
 	if not job.is_settled():
 		# A job whose _step returned false without calling _finish is a bug in
@@ -312,23 +272,6 @@ func _worker_loop() -> void:
 		_running_on_threads -= 1
 		_completed.append(job)
 		_mutex.unlock()
-
-
-## Emits worker-job completions on the main thread.
-## Signals must not cross threads: workers park settled jobs and this hands them over.
-func _drain_completed() -> void:
-	_mutex.lock()
-	# Most frames have nothing parked; copying an empty array every frame is waste.
-	if _completed.is_empty():
-		_mutex.unlock()
-		return
-	var done := _completed.duplicate()
-	_completed.clear()
-	_mutex.unlock()
-
-	for job in done:
-		_finish_job(job)
-
 
 
 func describe() -> Dictionary:
