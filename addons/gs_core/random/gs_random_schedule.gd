@@ -27,41 +27,13 @@ extends Resource
 ## Whether an event fires on [param tick], given the last one at [param last_tick].
 ## A negative [param last_tick] means nothing has fired yet; the gap is measured from tick zero.
 func fires_at(stream: GSRandomStream, tick: int, last_tick: int) -> bool:
-	if stream == null or mean_interval_ticks <= 0 or rate_scale <= 0.0:
-		return false
-
-	var since := tick - maxi(last_tick, 0)
-	if since < min_gap_ticks:
-		return false
-	if max_gap_ticks > 0 and since >= max_gap_ticks:
-		return true
-
-	var p := probability_at(since)
-	if p <= 0.0:
-		return false
-	# Indexed by the tick rather than by a counter, which is what makes this pure. Two
-	# schedules sharing a stream would otherwise answer the same question the same way on
-	# the same tick; a caller with several gives each its own child stream.
-	return stream.chance_at(tick, p)
+	return GSSimRandomSchedule.fires_at(self, stream, tick, last_tick)
 
 
 ## The per-tick probability [param since] ticks after the last event.
 ## Exposed so a director can draw it and the self-test can assert it rather than one roll.
 func probability_at(since: int) -> float:
-	if mean_interval_ticks <= 0:
-		return 0.0
-
-	var effective_mean := float(mean_interval_ticks) / maxf(rate_scale, 0.0001)
-	# The floor and ramp remove time, so the raw rate must exceed 1/mean for the mean to come out right; else the interval is mean + min_gap + ramp/2.
-	var removed := float(min_gap_ticks) + float(ramp_ticks) * 0.5
-	var target := maxf(effective_mean - removed, 1.0)
-	var p := 1.0 / target
-
-	if ramp_ticks > 0:
-		var into := float(since - min_gap_ticks)
-		p *= clampf(into / float(ramp_ticks), 0.0, 1.0)
-
-	return clampf(p, 0.0, 1.0)
+	return GSSimRandomSchedule.probability_at(self, since)
 
 
 ## The next tick at or after [param from] on which this schedule fires, or -1 inside the horizon.

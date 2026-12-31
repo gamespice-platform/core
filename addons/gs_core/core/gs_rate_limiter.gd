@@ -17,7 +17,7 @@ var idle_eviction_sec: float = 300.0
 ## key -> [tokens, last_seen_ticks_ms]
 var _buckets: Dictionary = {}
 
-## Least time between sweeps, in milliseconds.
+## Least time between sweeps of idle buckets, in milliseconds; [method allow] sweeps while something is being checked.
 var sweep_interval_ms: int = 30_000
 
 var _last_sweep_ms: int = 0
@@ -31,21 +31,7 @@ func _init(p_rate: float = 1.0, p_burst: float = 1.0) -> void:
 ## Consumes a token for [param key]; false means refuse. [param cost] charges expensive
 ## operations (an RCON attempt, a backbone round trip) more than a chat line.
 func allow(key: Variant, cost: float = 1.0) -> bool:
-	var now := Time.get_ticks_msec()
-	_maybe_sweep(now)
-
-	var tokens := burst
-	if _buckets.has(key):
-		var entry: Array = _buckets[key]
-		var elapsed := float(now - int(entry[1])) / 1000.0
-		tokens = minf(burst, float(entry[0]) + elapsed * rate)
-
-	if tokens < cost:
-		_buckets[key] = [tokens, now]
-		return false
-
-	_buckets[key] = [tokens - cost, now]
-	return true
+	return GSSimRateLimit.allow(self, key, cost)
 
 
 ## Whether a call would be allowed, without consuming anything.
@@ -89,27 +75,6 @@ func tracked_count() -> int:
 ## Whether [param key] still has a bucket (one that has refilled and gone idle is dropped).
 func is_tracked(key: Variant) -> bool:
 	return _buckets.has(key)
-
-
-## Drops buckets nobody has touched recently, swept at most every 30 seconds and only
-## while something is being checked.
-func _maybe_sweep(now: int) -> void:
-	if now - _last_sweep_ms < sweep_interval_ms:
-		return
-	_last_sweep_ms = now
-
-	var cutoff := now - int(idle_eviction_sec * 1000.0)
-	var dead: Array = []
-	for key in _buckets:
-		var entry: Array = _buckets[key]
-		# Evict only a refilled bucket, judged by elapsed time: a bucket is stored as last touched,
-		# so one left at 0 tokens would never read as full, and early eviction hands out a burst.
-		var refilled := float(entry[0]) + float(now - int(entry[1])) / 1000.0 * rate
-		if int(entry[1]) < cutoff and refilled >= burst - 0.001:
-			dead.append(key)
-
-	for key in dead:
-		_buckets.erase(key)
 
 
 func describe() -> Dictionary:
