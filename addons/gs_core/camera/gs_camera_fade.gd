@@ -1,5 +1,5 @@
 class_name GSCameraFade
-extends Node
+extends GSSimCameraFadeNode
 ## Fades characters between a camera and its [member focus], and hides one that walks into the camera: a [member near] sphere goes transparent,
 ## a capsule to the focus sets [member faded]. Faded, not collided with, so a bot behind the player cannot pull the camera in.
 ## Fades every [GeometryInstance3D] under the hit body (or [member root_fn]'s), skipping any [Camera3D] subtree.
@@ -65,12 +65,6 @@ func remove_excluded_object(rid: RID) -> void:
 
 func clear_excluded_objects() -> void:
 	_excluded.clear()
-
-
-# native-twin: GSSimCameraFade.frame
-func _process(delta: float) -> void:
-	if _native != null:
-		_native.call(&"frame", self, delta, _hooked)  # perf-lint: allow dynamic_call optional native class, once a frame
 
 
 ## One frame's fade, for a caller placing its own camera without this node's parent.

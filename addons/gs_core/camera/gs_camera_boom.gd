@@ -1,5 +1,5 @@
 class_name GSCameraBoom
-extends Node3D
+extends GSSimCameraBoomNode
 
 ## A third-person camera mount that stays out of the level: `SpringArm3D`'s four names
 ## ([member spring_length], [member margin], [member collision_mask], [method add_excluded_object]).
@@ -98,12 +98,6 @@ func wanted_global() -> Vector3:
 ## The current length of the boom, after the level has pulled it in.
 func get_hit_length() -> float:
 	return _length
-
-
-# native-twin: GSSimCameraProbe.boom
-func _process(delta: float) -> void:
-	if not probe.is_free:
-		probe._native.call(&"boom", self, probe, delta, true)  # perf-lint: allow dynamic_call optional native class, once a frame
 
 
 ## Places the children now, without easing: after a cut.
