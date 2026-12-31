@@ -1,5 +1,5 @@
 class_name GSUdpDemux
-extends RefCounted
+extends GSSimUdpDemuxHost
 
 ## One public UDP port shared by ENet and connectionless protocols (A2S, DQP): a view of [code]GSSimUdpDemux[/code] (GameSpice Sim).
 ## Handlers are asked first (FF FF FF FF); the rest goes to an ENet host on loopback via one relay socket per client, and only a
@@ -32,50 +32,6 @@ func open(port: int, bind_address: String, enet_port: int) -> GSResult:
 	if err != OK:
 		return GSResult.failure(GSError.from_engine(err, "binding UDP port %d" % port))
 	return GSResult.success(port)
-
-
-func is_open() -> bool:
-	return native != null and native.call(&"is_open")  # perf-lint: allow dynamic_call optional native class, a call per link event at most
-
-
-func public_port() -> int:
-	return native.call(&"public_port") if native != null else 0  # perf-lint: allow dynamic_call optional native class, a call per link event at most
-
-
-## Registers a connectionless protocol on this port: [code]claim(data: PackedByteArray) -> bool[/code] and
-## [code]handle(data, ip, port) -> Array[PackedByteArray][/code] (the replies).
-func add_handler(claim: Callable, handle: Callable) -> void:
-	if native != null:
-		native.call(&"add_handler", claim, handle)
-
-
-func remove_handler(handle: Callable) -> void:
-	if native != null:
-		native.call(&"remove_handler", handle)  # perf-lint: allow dynamic_call optional native class, a call per link event at most
-
-
-## The real remote behind a relay's loopback port, or an empty dictionary.
-func remote_for_relay_port(relay_port: int) -> Dictionary:
-	return native.call(&"remote_for_relay_port", relay_port) if native != null else {}
-
-
-## Closes the relay standing for a loopback port (its ENet peer has gone).
-func release_relay_port(relay_port: int) -> void:
-	if native != null:
-		native.call(&"release_relay_port", relay_port)  # perf-lint: allow dynamic_call optional native class, a call per link event at most
-
-
-func relay_count() -> int:
-	return native.call(&"relay_count") if native != null else 0  # perf-lint: allow dynamic_call optional native class, a call per link event at most
-
-
-func close() -> void:
-	if native != null:
-		native.call(&"close")  # perf-lint: allow dynamic_call optional native class, a call per link event at most
-
-
-func describe() -> Dictionary:
-	return native.call(&"describe") if native != null else {}
 
 
 ## Whether [param data] is a datagram of a client that has no ENet peer id yet.

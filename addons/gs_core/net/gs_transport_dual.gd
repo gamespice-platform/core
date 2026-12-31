@@ -46,31 +46,6 @@ func supports_web_clients() -> bool:
 	return true
 
 
-## Whether native clients can reach ENet on this server right now (after listen).
-func serves_enet() -> bool:
-	return _peer != null and _peer.enet != null
-
-
-## The UDP port native clients connect to, or 0 when ENet is off.
-func advertised_enet_port() -> int:
-	return _enet_bound_port if serves_enet() else 0
-
-
-## The demux owning the public UDP port, or null.
-func demux() -> GSUdpDemux:
-	return _peer.demux if _peer != null else null
-
-
-## Registers a connectionless protocol on the shared UDP port. Returns false when
-## there is no demux (ENet off, or bound directly), and the caller binds its own.
-func add_datagram_handler(port: int, claim: Callable, handle: Callable) -> bool:
-	var d := demux()
-	if d == null or d.public_port() != port:
-		return false
-	d.add_handler(claim, handle)
-	return true
-
-
 func scheme() -> String:
 	return _websocket().scheme()
 

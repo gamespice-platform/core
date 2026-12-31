@@ -1,6 +1,6 @@
 @tool
 class_name GSTransport
-extends Resource
+extends GSSimTransportNode
 
 ## Base class for a swappable multiplayer transport; the choice (the browser has no UDP, so no ENet) is a deployment decision in a [Resource].
 ## A dual-audience server uses [GSTransportDual]; a client ENet, WebSocket or [GSTransportAuto]. Subclasses implement
@@ -155,56 +155,6 @@ func create_client(address: String, port: int = 0) -> GSResult:
 ## Splits a user-typed connect string (host, host:port, ws://, wss://, [code][::1]:27015[/code])
 ## into [code]{scheme, host, port, path}[/code], defaulting to [param default_port].
 ## Bracketed IPv6 is explicit: splitting on the last colon turns [code]::1[/code] into a bad host.
-static func normalise_address(
-	raw: String,
-	default_port: int
-) -> Dictionary:
-	var s := raw.strip_edges()
-	var out := {
-		"scheme": "",
-		"host": "",
-		"port": default_port,
-		"path": "",
-	}
-
-	var scheme_end := s.find("://")
-	if scheme_end > 0:
-		out["scheme"] = s.substr(0, scheme_end).to_lower()
-		s = s.substr(scheme_end + 3)
-
-	var slash := s.find("/")
-	if slash >= 0:
-		out["path"] = s.substr(slash)
-		s = s.substr(0, slash)
-
-	if s.begins_with("["):
-		var close := s.find("]")
-		if close < 0:
-			out["host"] = s
-			return out
-		out["host"] = s.substr(1, close - 1)
-		var rest := s.substr(close + 1)
-		if rest.begins_with(":") and rest.substr(1).is_valid_int():
-			out["port"] = rest.substr(1).to_int()
-		return out
-
-	# An unbracketed string with two or more colons is a bare IPv6 literal;
-	# there is no port to find in it.
-	if s.count(":") >= 2:
-		out["host"] = s
-		return out
-
-	if s.contains(":"):
-		var parts := s.split(":", true, 1)
-		out["host"] = parts[0]
-		if parts[1].is_valid_int():
-			out["port"] = parts[1].to_int()
-	else:
-		out["host"] = s
-
-	return out
-
-
 ## Rebuilds a canonical connect string, for server listings and reconnects.
 static func format_address(parts: Dictionary, include_scheme: bool = true) -> String:
 	var host := str(parts.get("host", ""))
