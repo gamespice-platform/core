@@ -1,5 +1,5 @@
 class_name GSHttpResponse
-extends RefCounted
+extends GSSimHttpResponse
 
 ## What a [GSHttpServer] route returns: a status, headers and a body.
 
@@ -44,29 +44,3 @@ static func html(s: String, p_status: int = 200) -> GSHttpResponse:
 static func error(p_status: int, detail: String = "") -> GSHttpResponse:
 	var msg := "%d %s" % [p_status, REASONS.get(p_status, "Error")]
 	return text(p_status, msg if detail.is_empty() else msg + "\n" + detail + "\n")
-
-
-## The bytes to put on the wire; always closes the connection. [param head_only] omits the body for HEAD.
-func to_wire(head_only: bool = false) -> PackedByteArray:
-	var lines := PackedStringArray()
-	lines.append("HTTP/1.1 %d %s" % [status, REASONS.get(status, "Status")])
-	var seen := {}
-	for k in headers:
-		var name := _clean(str(k))
-		if name.is_empty():
-			continue
-		seen[name.to_lower()] = true
-		lines.append("%s: %s" % [name, _clean(str(headers[k]))])
-	if not seen.has("content-length"):
-		lines.append("Content-Length: %d" % body.size())
-	lines.append("Connection: close")
-	if not seen.has("x-content-type-options"):
-		lines.append("X-Content-Type-Options: nosniff")
-	var out := ("\r\n".join(lines) + "\r\n\r\n").to_utf8_buffer()
-	if not head_only:
-		out.append_array(body)
-	return out
-
-
-static func _clean(s: String) -> String:
-	return s.replace("\r", "").replace("\n", "")
