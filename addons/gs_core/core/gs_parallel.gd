@@ -80,8 +80,8 @@ static func set_auto_max(value: int) -> bool:
 static func run(
 	task: Callable, count: int, label: StringName, workers: int,
 	compare: Callable = Callable()
-) -> Array:
-	var slots: Array = []
+) -> Array[Variant]:
+	var slots: Array[Variant] = []
 	if count <= 0:
 		return slots
 	slots.resize(count)
@@ -94,7 +94,7 @@ static func run(
 	var n := resolve_workers(workers)
 	var started := Time.get_ticks_usec()
 
-	var reference: Array = []
+	var reference: Array[Variant] = []
 	if verify and compare.is_valid():
 		# Reverse order, so a task that reads a slot another task fills is caught: in the
 		# forward run below that slot may already hold the answer, here it never does.
