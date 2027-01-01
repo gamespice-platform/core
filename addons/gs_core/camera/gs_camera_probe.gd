@@ -60,6 +60,7 @@ func _init(p_world: World3D = null, p_mask: int = 1) -> void:
 
 
 ## Never stop against this body: the player the camera hangs off, the vehicle it chases.
+# hot-script: rules runs once at load or setup: at setup of the camera. Per-tick work here: WRITE IT IN RUST.
 func add_excluded_object(rid: RID) -> void:
 	if rid.is_valid() and not _excluded.has(rid):
 		_excluded.append(rid)

@@ -65,6 +65,7 @@ func reseed(new_seed: int) -> void:
 	reseeded.emit(_seed)
 
 
+# hot-script: rules runs on an event: seeded per round. Per-tick work here: WRITE IT IN RUST.
 func _apply_seed(s: int) -> void:
 	_seed = s
 	_cache.clear()

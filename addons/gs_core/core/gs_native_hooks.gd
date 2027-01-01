@@ -14,6 +14,7 @@ static var _missing: Dictionary[StringName, bool] = {}
 
 ## A new [param native_class] of GameSpice Sim, or null where the library is not loaded, logged once with what does not
 ## work then: for a system that has no script version.
+# hot-script: rules runs once at load or setup: binds native classes and checks overrides once per owner. Per-tick work here: WRITE IT IN RUST.
 static func make(native_class: StringName, without: String) -> RefCounted:
 	if ClassDB.class_exists(native_class):
 		return ClassDB.instantiate(native_class) as RefCounted
@@ -25,6 +26,7 @@ static func make(native_class: StringName, without: String) -> RefCounted:
 
 ## Whether [param owner]'s script, a subclass of [param base], overrides one of [param hooks]. Logged once per script,
 ## naming [param system] and the methods, as the reason that system runs in script for it.
+# hot-script: rules runs once at load or setup: binds native classes and checks overrides once per owner. Per-tick work here: WRITE IT IN RUST.
 static func overridden(owner: Object, base: Script, hooks: PackedStringArray, system: String) -> bool:
 	var script: Script = owner.get_script()
 	if script == null or script == base:

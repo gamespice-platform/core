@@ -442,6 +442,7 @@ static func load_dir(
 
 
 ## Reads a dotted path out of a loaded config; [param default] when absent.
+# hot-script: rules runs once at load or setup: reads and merges config files at startup and map load. Per-tick work here: WRITE IT IN RUST.
 static func get_value(cfg: Dictionary, path: String, default: Variant = null) -> Variant:
 	return GSYaml.at(cfg, path, default)
 

@@ -27,13 +27,14 @@ static func lens_scale(camera: float, hands: float) -> float:
 ## Scales and positions [param model] (a child of [param camera]) to draw at [param hands] degrees.
 ## [param depth_comp] scales the pull-in; [param extra_z] is added after it (a kick). No camera: identity.
 ## Runs in gs-sim's GSSimViewLens; without the library the model is left as it stands.
-static func apply(model: Node3D, camera: Camera3D, hands: float, depth_comp: float = 1.0, extra_z: float = 0.0) -> void:
+static func apply(model: Node3D, camera: Camera3D, hands: float, depth_comp: float = 1.0, extra_z: float = 0.0) -> void:  # hot-script: hook a game may override it: one native call. Per-tick work here: WRITE IT IN RUST.
 	if not _asked:
 		_bind_native()
 	if _native != null:
 		_native.apply(model, camera, hands, depth_comp, extra_z)  # perf-lint: allow dynamic_call one native call does the whole step
 
 
+# hot-script: rules runs once at load or setup: binds the native class once. Per-tick work here: WRITE IT IN RUST.
 static func _bind_native() -> void:
 	_asked = true
 	_native = GSNativeHooks.make(&"GSSimViewLens", "no view model lens")

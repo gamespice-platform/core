@@ -58,6 +58,7 @@ func _enter_tree() -> void:
 
 
 ## Never stop against this body (the player the boom hangs off).
+# hot-script: rules runs once at load or setup: at setup of the camera. Per-tick work here: WRITE IT IN RUST.
 func add_excluded_object(rid: RID) -> void:
 	probe.add_excluded_object(rid)
 
@@ -86,11 +87,13 @@ func exclude_ancestors() -> void:
 
 ## Where the camera would be with nothing in the way, in the boom's space (without
 ## [member lift], which is the world's up).
+# hot-script: hook a game may override it: the native frame computes it and calls this only when overridden. Per-tick work here: WRITE IT IN RUST.
 func wanted_local() -> Vector3:
 	return Vector3(side_offset, 0.0, spring_length)
 
 
 ## Where the camera would be with nothing in the way, in the world.
+# hot-script: hook a game may override it: the native frame computes it and calls this only when overridden. Per-tick work here: WRITE IT IN RUST.
 func wanted_global() -> Vector3:
 	return global_transform * wanted_local() + Vector3.UP * lift
 

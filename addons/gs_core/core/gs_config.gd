@@ -56,6 +56,7 @@ func config_keys() -> PackedStringArray:
 	return out
 
 
+# hot-script: rules runs once at load or setup: config files and environment at startup. Per-tick work here: WRITE IT IN RUST.
 func _is_config_property(prop: Dictionary) -> bool:
 	var usage: int = prop.get("usage", 0)
 	if not (usage & PROPERTY_USAGE_SCRIPT_VARIABLE):
@@ -301,6 +302,7 @@ static func _to_string_list(value: Variant) -> Variant:
 
 ## Applies a JSON config file. A missing file is not an error (first launch runs on defaults).
 ## A file that exists but is malformed IS an error: the admin wrote it and means it.
+# hot-script: rules runs once at load or setup: config files and environment at startup. Per-tick work here: WRITE IT IN RUST.
 func apply_json_file(path: String) -> GSResult:
 	if not FileAccess.file_exists(path):
 		GSLog.debug(CHANNEL, "no config file", {"path": path})
@@ -332,6 +334,7 @@ func save_json_file(path: String) -> GSResult:
 
 
 ## [method OS.get_environment] for [param name].
+# hot-script: rules runs once at load or setup: config files and environment at startup. Per-tick work here: WRITE IT IN RUST.
 static func gs_env(name: String) -> String:
 	return OS.get_environment(name)
 

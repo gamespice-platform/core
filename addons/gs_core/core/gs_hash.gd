@@ -14,6 +14,7 @@ const CHUNK_SIZE := 262_144
 
 
 
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func sha256_bytes(data: PackedByteArray) -> String:
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
@@ -27,6 +28,7 @@ static func sha256_bytes(data: PackedByteArray) -> String:
 	return ctx.finish().hex_encode()
 
 
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func sha256_text(text: String) -> String:
 	return sha256_bytes(text.to_utf8_buffer())
 
@@ -59,6 +61,7 @@ static func sha256_file(path: String) -> GSResult:
 
 
 ## HMAC-SHA256, hex encoded. Signs backbone integration requests and verifies HS256 JWTs.
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func hmac_sha256(key: PackedByteArray, message: PackedByteArray) -> PackedByteArray:
 	var ctx := HMACContext.new()
 	var err := ctx.start(HashingContext.HASH_SHA256, key)
@@ -88,6 +91,7 @@ static func constant_time_equal(a: PackedByteArray, b: PackedByteArray) -> bool:
 	return diff == 0
 
 
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func constant_time_equal_hex(a: String, b: String) -> bool:
 	return constant_time_equal(
 		a.to_lower().to_utf8_buffer(), b.to_lower().to_utf8_buffer()
@@ -96,6 +100,7 @@ static func constant_time_equal_hex(a: String, b: String) -> bool:
 
 
 ## Base64url without padding, as JWTs and PKCE use; Godot only ships standard base64.
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func base64url_encode(data: PackedByteArray) -> String:
 	return (
 		Marshalls.raw_to_base64(data)
@@ -105,6 +110,7 @@ static func base64url_encode(data: PackedByteArray) -> String:
 	)
 
 
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func base64url_decode(s: String) -> PackedByteArray:
 	var t := s.replace("-", "+").replace("_", "/")
 
@@ -132,6 +138,7 @@ static func base64url_decode_text(s: String) -> String:
 
 ## Cryptographically secure random bytes. [Crypto], not [RandomNumberGenerator]: a seeded
 ## PRNG is predictable from its state, which disqualifies it for a nonce or PKCE verifier.
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func random_bytes(n: int) -> PackedByteArray:
 	var crypto := Crypto.new()
 	return crypto.generate_random_bytes(n)
@@ -143,5 +150,6 @@ static func random_token(bytes: int = 32) -> String:
 	return base64url_encode(random_bytes(bytes))
 
 
+# hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.
 static func random_hex(bytes: int = 16) -> String:
 	return random_bytes(bytes).hex_encode()

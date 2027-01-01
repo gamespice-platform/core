@@ -22,6 +22,7 @@ static var _warned_not_persistent: bool = false
 
 
 ## The [code]JavaScriptBridge[/code] singleton, or null off-web.
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func bridge() -> Object:
 	if not _bridge_looked_up:
 		_bridge_looked_up = true
@@ -30,6 +31,7 @@ static func bridge() -> Object:
 	return _bridge
 
 
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func available() -> bool:
 	return bridge() != null
 
@@ -37,7 +39,7 @@ static func available() -> bool:
 ## A global object from the page, without evaluating anything.
 ## Never evaluate JavaScript instead: the game origin's CSP has no 'unsafe-eval' and the engine returns null, indistinguishable from an empty page.
 ## Returns null for an absent global and for a primitive (only objects are wrapped); park values on an object.
-static func get_global(name: String) -> Variant:
+static func get_global(name: String) -> Variant:  # hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 	var b := bridge()
 	if b == null:
 		return null
@@ -47,6 +49,7 @@ static func get_global(name: String) -> Variant:
 
 ## The page-side helper from web/gs_web.js (window.gsWeb), or null when the page does not load it.
 ## Nothing here evaluates a string: the game origin's CSP has no 'unsafe-eval', so every browser call is a named function there.
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func page() -> Variant:
 	return get_global("gsWeb")
 
@@ -164,6 +167,7 @@ static func clear_objects() -> int:
 
 
 ## Parks [param text] at window.gsWeb.published[key], for a harness to read. A no-op without the page script.
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func publish(key: String, text: String) -> void:
 	var p: Variant = page()
 	if p != null:
@@ -196,7 +200,7 @@ static func release_callback(name: String) -> void:
 ## Asks for the emulated filesystem to be flushed to IndexedDB; no-op off-web. Returns at once.
 ## [code]user://[/code] is an in-memory mirror persisted asynchronously, so a tab closed before the flush loses writes; GameSpice Cloud calls it after each committed object.
 ## The engine's sync only prints on failure; a failure is counted here and logged at WARN on the next call. Use [method flush_filesystem] where the last write must land.
-static func sync_filesystem() -> void:
+static func sync_filesystem() -> void:  # hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 	var b := bridge()
 	if b == null:
 		return
@@ -207,6 +211,7 @@ static func sync_filesystem() -> void:
 
 
 ## How many times the engine reported that a save to IndexedDB failed; 0 off-web.
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func sync_failures() -> int:
 	var p: Variant = page()
 	if p == null:
@@ -276,6 +281,7 @@ static func flush_verdict(started_at: int, done_seq: int, failures_before: int, 
 
 
 ## True when [param current] failures is more than the [param seen] count: the one comparison [method _report_sync_failures] makes.
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func has_new_sync_failures(current: int, seen: int) -> bool:
 	return current > seen
 
@@ -305,6 +311,7 @@ static func _install_unload_flush() -> void:
 	_unload_flush_installed = true
 
 
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func _report_sync_failures() -> void:
 	var now := sync_failures()
 	if has_new_sync_failures(now, _sync_failures_seen):
@@ -432,6 +439,7 @@ static func pathname() -> String:
 
 ## Query parameter from the page URL, for passing a server address into an
 ## embedded web build without rebuilding it.
+# hot-script: rules runs on an event: browser bridge used at load, on page events and on saves. Per-tick work here: WRITE IT IN RUST.
 static func query_param(key: String) -> String:
 	if not available():
 		return ""

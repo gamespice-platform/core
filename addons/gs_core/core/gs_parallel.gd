@@ -37,6 +37,7 @@ static var _stats: Dictionary = {}
 
 ## The processor count, read from the OS once: OS.get_processor_count() re-reads /sys on Linux every call (0.23 ms a tick when a
 ## server asked twice a tick).
+# hot-script: rules runs once at load or setup: map build and content jobs. Per-tick work here: WRITE IT IN RUST.
 static func cores() -> int:
 	if _cores == 0:
 		_cores = maxi(1, OS.get_processor_count())
@@ -45,6 +46,7 @@ static func cores() -> int:
 
 ## Whether a [method run] can use the worker pool. Off on web even with threads: waiting for
 ## a group task would block the page's main thread, which the browser forbids.
+# hot-script: rules runs once at load or setup: map build and content jobs. Per-tick work here: WRITE IT IN RUST.
 static func available() -> bool:
 	return GSPlatform.has_threads() and not GSPlatform.is_web() \
 		and cores() > 1
@@ -53,7 +55,7 @@ static func available() -> bool:
 ## The worker count [param workers] means here: 0 when [method available] is false or
 ## [param workers] is 0; for -1, the processor count less one (the calling thread works too,
 ## by waiting), at most [member auto_max] (0 = no cap); otherwise [param workers] itself.
-static func resolve_workers(workers: int) -> int:
+static func resolve_workers(workers: int) -> int:  # hot-script: rules runs once at load or setup: map build and content jobs. Per-tick work here: WRITE IT IN RUST.
 	if workers == 0 or not available():
 		return 0
 	if workers < 0:
@@ -125,6 +127,7 @@ static func run(
 	return slots
 
 
+# hot-script: hook a game may override it: cost note of run, same callers. Per-tick work here: WRITE IT IN RUST.
 static func _note(label: StringName, count: int, pooled: bool, usec: int) -> void:
 	var entry: Dictionary = _stats.get(label, {})
 	if entry.is_empty():

@@ -87,6 +87,7 @@ static func _on_node_exiting(name: StringName, node: Node) -> void:
 
 
 ## The registered object, or null. Freed instances are treated as absent and dropped.
+# hot-script: rules runs once at load or setup: service lookup at setup and on events, callers keep the result. Per-tick work here: WRITE IT IN RUST.
 static func get_service(name: StringName) -> Object:
 	if not _services.has(name):
 		return null

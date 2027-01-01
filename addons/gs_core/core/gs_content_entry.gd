@@ -76,5 +76,6 @@ func path(field: String) -> String:
 	return _prefix + rel
 
 
+# hot-script: rules runs once at load or setup: content list built and read on load and in menus. Per-tick work here: WRITE IT IN RUST.
 func has_session(session: StringName) -> bool:
 	return sessions.has(String(session))

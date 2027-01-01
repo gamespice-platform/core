@@ -134,6 +134,7 @@ static func slugify(s: String, max_length: int = 64) -> String:
 
 
 ## Creates a directory and every missing parent.
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func ensure_dir(path: String) -> GSResult:
 	if DirAccess.dir_exists_absolute(path):
 		return GSResult.success(path)
@@ -148,6 +149,7 @@ static func ensure_dir(path: String) -> GSResult:
 
 
 ## Creates the parent directory of a file path.
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func ensure_parent_dir(file_path: String) -> GSResult:
 	return ensure_dir(file_path.get_base_dir())
 
@@ -227,6 +229,7 @@ static func list_files_recursive(
 
 
 
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func read_bytes(path: String) -> GSResult:
 	if not FileAccess.file_exists(path):
 		return GSResult.fail(
@@ -246,6 +249,7 @@ static func read_bytes(path: String) -> GSResult:
 	return GSResult.success(bytes)
 
 
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func read_text(path: String) -> GSResult:
 	var res := read_bytes(path)
 	if not res.ok:
@@ -254,6 +258,7 @@ static func read_text(path: String) -> GSResult:
 	return GSResult.success(bytes.get_string_from_utf8())
 
 
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func read_json(path: String) -> GSResult:
 	var res := read_text(path)
 	if not res.ok:
@@ -301,7 +306,7 @@ static func append_bytes(path: String, bytes: PackedByteArray) -> GSResult:
 ## Writes bytes, creating parents and flushing the web filesystem. [param atomic] writes a sibling temporary and renames it over the target: a crash or a reader sees the old file or the new one, never half.
 ## The temporary is per process and thread ([method atomic_temp_path]): a shared [code].tmp[/code] let a second writer truncate the file the first had just renamed in.
 ## A short or failed write (a full disk wrote PH's progress file as 0 bytes) is logged as an error, its temporary removed and the old file left as it was.
-static func write_bytes(
+static func write_bytes(  # hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 	path: String,
 	bytes: PackedByteArray,
 	atomic: bool = true
@@ -362,6 +367,7 @@ static func write_bytes(
 
 
 # A write that did not land whole: its temporary goes and the old file stays (a non-atomic write has already truncated it).
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func _short_write(path: String, target: String, atomic: bool, wanted: int, written: int, err: int) -> GSResult:
 	if atomic:
 		var _dropped := DirAccess.remove_absolute(target)
@@ -378,10 +384,12 @@ static func _short_write(path: String, target: String, atomic: bool, wanted: int
 
 ## The temporary [method write_bytes] writes [param path] through: a sibling ending in [code].tmp[/code],
 ## named for this process and thread, so no two writers that can run at once share one.
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func atomic_temp_path(path: String) -> String:
 	return "%s.%d-%d.tmp" % [path, OS.get_process_id(), OS.get_thread_caller_id()]
 
 
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func write_text(
 	path: String,
 	text: String,
@@ -390,6 +398,7 @@ static func write_text(
 	return write_bytes(path, text.to_utf8_buffer(), atomic)
 
 
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func write_json(
 	path: String,
 	data: Variant,
@@ -546,6 +555,7 @@ static func replace_file(dest_path: String, src_path: String) -> GSResult:
 	return GSResult.success(file_size(dest_path))
 
 
+# hot-script: rules runs once at load or setup: file IO on load, save and download. Per-tick work here: WRITE IT IN RUST.
 static func file_size(path: String) -> int:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:

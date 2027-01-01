@@ -67,6 +67,7 @@ func _exit_tree() -> void:
 		GSLoadProgress.finish(GSLoadProgress.SHADERS)
 
 
+# hot-script: rules runs once at load or setup: two drawn frames. Per-tick work here: WRITE IT IN RUST.
 func _on_drawn() -> void:
 	_left -= 1
 	if _left > 0:

@@ -32,6 +32,7 @@ static var _storage: int = -1
 static var touch_override: int = -1
 
 
+# hot-script: rules runs once at load or setup: platform facts asked at setup, menu refresh and file writes. Per-tick work here: WRITE IT IN RUST.
 static func kind() -> int:
 	if _kind >= 0:
 		return _kind
@@ -79,10 +80,12 @@ static func backbone_platform() -> String:
 		_: return "unknown"
 
 
+# hot-script: rules runs once at load or setup: platform facts asked at setup, menu refresh and file writes. Per-tick work here: WRITE IT IN RUST.
 static func is_web() -> bool:
 	return kind() == Kind.WEB
 
 
+# hot-script: rules runs once at load or setup: platform facts asked at setup, menu refresh and file writes. Per-tick work here: WRITE IT IN RUST.
 static func is_mobile() -> bool:
 	var k := kind()
 	return k == Kind.ANDROID or k == Kind.IOS
@@ -103,6 +106,7 @@ static func has_touch() -> bool:
 
 ## True when this build runs without a display server.
 ## Not "is a server": a listen server has a window, a headless test run does not.
+# hot-script: rules runs once at load or setup: platform facts asked at setup, menu refresh and file writes. Per-tick work here: WRITE IT IN RUST.
 static func is_headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
@@ -124,6 +128,7 @@ static func storage() -> int:
 
 ## Whether [Thread] does real work.
 ## On web it is false without a threads template, and threads then silently run on the main thread and jank.
+# hot-script: rules runs once at load or setup: platform facts asked at setup, menu refresh and file writes. Per-tick work here: WRITE IT IN RUST.
 static func has_threads() -> bool:
 	# The "threads" feature tag is set by the export template when it was built
 	# with thread support. Godot 4 has no OS.can_use_threads(); the tag is the

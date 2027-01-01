@@ -22,12 +22,14 @@ var _failing := false
 
 ## The spool for what [param client] sends, keyed by a hash of its integration credential, so rows are
 ## never sent under another one. Null when the client holds none.
+# hot-script: rules runs on an event: web report outbox, file IO per report. Per-tick work here: WRITE IT IN RUST.
 static func for_client(kind: String, client: Object) -> GSSpool:
 	var config: Variant = client.get("config") if client != null else null
 	var token: Variant = (config as Object).get("integration_token") if config is Object else null
 	return open(kind, GSHash.sha256_text(token).left(16)) if token is String and token != "" else null
 
 
+# hot-script: rules runs on an event: web report outbox, file IO per report. Per-tick work here: WRITE IT IN RUST.
 static func open(kind: String, key: String, dir: String = DIR) -> GSSpool:
 	if key == "" or GSPlatform.is_web():
 		return null
@@ -60,6 +62,7 @@ func recover() -> Dictionary:
 
 
 ## Replaces the saved state; an empty dictionary removes the file.
+# hot-script: rules runs on an event: web report outbox, file IO per report. Per-tick work here: WRITE IT IN RUST.
 func save(state: Dictionary) -> void:
 	if state.is_empty():
 		if FileAccess.file_exists(_path):
@@ -75,6 +78,7 @@ func save(state: Dictionary) -> void:
 
 ## A process as "pid-start", the start in clock ticks since boot, which tells a reused pid apart
 ## ("0" when unknown or not running).
+# hot-script: rules runs on an event: web report outbox, file IO per report. Per-tick work here: WRITE IT IN RUST.
 static func _owner(pid: int) -> String:
 	var start := "0"
 	if DirAccess.dir_exists_absolute("/proc/%d" % pid):
@@ -86,6 +90,7 @@ static func _owner(pid: int) -> String:
 
 
 ## Whether the process (or, in this one, the spool) that wrote [param file] still runs; [param tail] is "pid-start-n.bin".
+# hot-script: rules runs on an event: web report outbox, file IO per report. Per-tick work here: WRITE IT IN RUST.
 static func _is_live(file: String, tail: String) -> bool:
 	var mine := _owner(OS.get_process_id())
 	var theirs := tail.get_slice("-", 0) + "-" + tail.get_slice("-", 1)
