@@ -47,6 +47,7 @@ func validate() -> GSResult:
 
 ## The names of every configurable property on this resource.
 ## Filtered to script variables so the engine's own properties stay out of config files.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func config_keys() -> PackedStringArray:
 	var out := PackedStringArray()
 	for prop in get_property_list():
@@ -72,6 +73,7 @@ func _is_config_property(prop: Dictionary) -> bool:
 	return true
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _property_type(key: String) -> int:
 	for prop in get_property_list():
 		if str(prop.get("name", "")) == key:
@@ -144,6 +146,7 @@ func _coerce_key(key: String, value: Variant) -> GSResult:
 ## Resolves an incoming key name to a real property name.
 ##
 ## Tries exact, then snake_case-normalised, then case-insensitive.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _match_key(raw: String, keys: PackedStringArray) -> String:
 	if keys.has(raw):
 		return raw
@@ -156,6 +159,7 @@ func _match_key(raw: String, keys: PackedStringArray) -> String:
 	return ""
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _normalise_key(s: String) -> String:
 	# camelCase -> camel_case, then unify separators and drop case.
 	var out := ""
@@ -341,6 +345,7 @@ static func gs_env(name: String) -> String:
 
 ## Applies environment variables matching [method env_prefix].
 ## Sensitive keys are refused ([method sensitive_keys]). No-op on web, which has no environment.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func apply_env(prefix_override: String = "") -> PackedStringArray:
 	var prefix := prefix_override if prefix_override != "" else env_prefix()
 	if prefix == "":
@@ -365,6 +370,7 @@ func apply_env(prefix_override: String = "") -> PackedStringArray:
 
 ## Applies command-line arguments matching [method cli_prefix]: [code]--k=v[/code], [code]--k v[/code], bare [code]--flag[/code].
 ## Also reads [method OS.get_cmdline_user_args] (after [code]--[/code]): the engine eats unknown args in some launches.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func apply_cli(prefix_override: String = "") -> PackedStringArray:
 	var prefix := prefix_override if prefix_override != "" else cli_prefix()
 	if prefix == "":

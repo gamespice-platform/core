@@ -18,6 +18,7 @@ var headers: Dictionary = {}
 var body := PackedByteArray()
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func make(p_status: int, p_body: PackedByteArray = PackedByteArray(), content_type: String = "") -> GSHttpResponse:
 	var r := GSHttpResponse.new()
 	r.status = p_status
@@ -27,6 +28,7 @@ static func make(p_status: int, p_body: PackedByteArray = PackedByteArray(), con
 	return r
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func text(p_status: int, s: String, content_type: String = "text/plain; charset=utf-8") -> GSHttpResponse:
 	return make(p_status, s.to_utf8_buffer(), content_type)
 

@@ -12,6 +12,7 @@ const MAX_PULL_IN := 0.1
 
 
 ## The vertical field of view that is [param horizontal] degrees across a 4:3 frame.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func vertical_from_horizontal_4_3(horizontal: float) -> float:
 	var half := deg_to_rad(clampf(horizontal, 20.0, 170.0) * 0.5)
 	return rad_to_deg(2.0 * atan(tan(half) * 3.0 / 4.0))

@@ -28,6 +28,7 @@ func _init(p_seed: int = 0, p_name: StringName = &"") -> void:
 
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func name() -> StringName:
 	return _name
 

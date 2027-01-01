@@ -79,6 +79,7 @@ static func hmac_sha256_hex(key: String, message: String) -> String:
 ## Constant-time comparison of two byte arrays. Required, not an optimisation: [code]==[/code]
 ## returns at the first differing byte, which leaks how many leading bytes of a MAC were
 ## right. Every verification path routes through here.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func constant_time_equal(a: PackedByteArray, b: PackedByteArray) -> bool:
 	# Length is not secret (it is fixed by the algorithm), so an early return on
 	# a length mismatch leaks nothing.

@@ -453,6 +453,7 @@ static func query_param(key: String) -> String:
 
 
 ## The value of [param key] in a [code]?a=1&b=2[/code] string, percent-decoded; empty when absent.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func query_param_from(search: String, key: String) -> String:
 	for pair in search.trim_prefix("?").split("&", false):
 		var kv := pair.split("=", true, 1)

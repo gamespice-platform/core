@@ -43,6 +43,7 @@ static func open(kind: String, key: String, dir: String = DIR) -> GSSpool:
 
 ## What one dead process left behind, or an empty dictionary. Call it before the first [method save]:
 ## the file is this spool's from here, and stays until that replaces it.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func recover() -> Dictionary:
 	if not DirAccess.dir_exists_absolute(_dir):
 		return {}

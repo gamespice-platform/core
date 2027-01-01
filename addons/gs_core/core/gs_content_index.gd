@@ -127,6 +127,7 @@ func session() -> StringName:
 
 ## Entries of [param kind] in packs tagged with [param for_session] ("" = the current one),
 ## in mount order.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func entries(kind: StringName, for_session: StringName = &"") -> Array[GSContentEntry]:
 	var want := _session if for_session == &"" else for_session
 	var out: Array[GSContentEntry] = []

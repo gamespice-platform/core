@@ -111,6 +111,7 @@ func _init() -> void:
 
 
 ## Joins [member base_url] with a path, leaving absolute URLs untouched.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func resolve_url(path: String) -> String:
 	if path.contains("://"):
 		return path
@@ -174,6 +175,7 @@ func _parse_json(response: Variant) -> GSResult:
 	return GSResult.success(json.data)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _backoff_delay(attempt: int, err: GSError) -> float:
 	# An explicit Retry-After beats our guess: the server knows its own limits
 	# and ignoring it is how a client gets banned rather than throttled.
@@ -188,6 +190,7 @@ func _backoff_delay(attempt: int, err: GSError) -> float:
 
 ## Strips query strings from URLs before they reach a log.
 ## Tokens and signed URLs live in query parameters.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _redact(url: String) -> String:
 	var idx := url.find("?")
 	return url if idx < 0 else url.substr(0, idx) + "?…"
@@ -195,6 +198,7 @@ func _redact(url: String) -> String:
 
 ## The tighter of [param max_bytes] and [member max_response_bytes] as a body_size_limit; -1 for none.
 ## Set on every request, so a pooled node never keeps the last caller's cap.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _limit_for(max_bytes: int) -> int:
 	if max_bytes > 0 and max_response_bytes > 0:
 		return mini(max_bytes, max_response_bytes)
@@ -203,6 +207,7 @@ func _limit_for(max_bytes: int) -> int:
 	return max_response_bytes if max_response_bytes > 0 else -1
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _acquire() -> HTTPRequest:
 	for req in _pool:
 		# Both tests, and both are needed. `_busy` covers the node we handed out this
@@ -242,6 +247,7 @@ func _acquire() -> HTTPRequest:
 	return req
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _release(req: HTTPRequest) -> void:
 	_busy.erase(req)
 

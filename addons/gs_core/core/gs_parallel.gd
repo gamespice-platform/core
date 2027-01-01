@@ -76,6 +76,7 @@ static func set_auto_max(value: int) -> bool:
 ## Calls [code]task.call(i)[/code] for each [code]i[/code] in [code]0..count-1[/code], results by slot: on the pool when
 ## [method resolve_workers] of [param workers] is not 0, else a loop in index order. [param compare] (func(a, b) -> String,
 ## empty when equal) lets [member verify] re-run; without it never re-run.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func run(
 	task: Callable, count: int, label: StringName, workers: int,
 	compare: Callable = Callable()

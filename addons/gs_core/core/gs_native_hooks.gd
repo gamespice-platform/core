@@ -70,6 +70,7 @@ static func stock(owner: Object, file: String) -> Script:
 
 ## Which of [param hooks] [param script] defines again over [param base]. [method Script.get_script_method_list] lists a
 ## method once per script that defines it, so an override counts one more than the base's.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func overrides(script: Script, base: Script, hooks: PackedStringArray) -> PackedStringArray:
 	var out := PackedStringArray()
 	var own := _counts(script, hooks)
@@ -80,6 +81,7 @@ static func overrides(script: Script, base: Script, hooks: PackedStringArray) ->
 	return out
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _counts(script: Script, hooks: PackedStringArray) -> PackedInt32Array:
 	var counts := PackedInt32Array()
 	counts.resize(hooks.size())

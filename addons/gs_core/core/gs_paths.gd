@@ -29,6 +29,7 @@ const ILLEGAL_CHARS := "\\:*?\"<>|"
 ## Validates a relative path from an untrusted source and returns it normalised.
 ## Fails rather than guess: rewriting [code]../../etc/passwd[/code] would write an attacker's file somewhere valid.
 ## Refused: absolute, [code]..[/code], drive letters, control chars, reserved device names, trailing dots or spaces, over-length.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func safe_relative(path: String, max_length: int = 1024) -> GSResult:
 	if path.is_empty():
 		return GSResult.fail(GSError.CODE_INVALID, "Empty path.")
@@ -82,6 +83,7 @@ static func safe_relative(path: String, max_length: int = 1024) -> GSResult:
 
 
 ## One path segment against traversal, illegal characters, Windows drop rules and reserved names.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _check_segment(seg: String, path: String) -> GSResult:
 	if seg == "..":
 		return GSResult.fail(GSError.CODE_INVALID, "Path traversal is not allowed.", path)
@@ -110,6 +112,7 @@ static func _check_segment(seg: String, path: String) -> GSResult:
 
 ## Rewrites a string so it is safe as a single filename component.
 ## Unlike [method safe_relative] this mangles its input (a label, not a path); never use it on a path.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func slugify(s: String, max_length: int = 64) -> String:
 	var out := ""
 	for i in range(s.length()):
@@ -567,6 +570,7 @@ static func file_size(path: String) -> int:
 
 
 ## A human-readable byte count for progress UI and log lines.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func format_bytes(n: int) -> String:
 	if n < 0:
 		return "?"

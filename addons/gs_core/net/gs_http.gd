@@ -27,6 +27,7 @@ func get_json(path: String, headers: Dictionary = {}) -> GSResult:
 
 
 ## POST a JSON body, parsing the response as JSON.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func post_json(
 	path: String,
 	body: Variant,
@@ -76,6 +77,7 @@ func get_bytes(path: String, headers: Dictionary = {}, max_bytes: int = 0) -> GS
 
 ## Performs a request with retries. The value is [code]{status, headers, body, body_text,
 ## attempts}[/code]; a failure carries the status and the first 512 bytes of the body.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func request(
 	method: int,
 	path: String,
@@ -93,6 +95,7 @@ func _capped(max_bytes: int, method: int, path: String, body: PackedByteArray, h
 	return await _request(method, path, body, headers, decode_text, max_bytes)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _request(
 	method: int,
 	path: String,
@@ -142,6 +145,7 @@ func _request(
 	return last
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _attempt(
 	method: int,
 	url: String,
@@ -180,6 +184,7 @@ func _attempt(
 
 
 ## [method _attempt] as one browser fetch read whole ([method GSWeb.fetch_bytes]); GET only.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _attempt_whole(url: String, header_list: PackedStringArray, decode_text: bool, max_bytes: int) -> GSResult:
 	var res := await GSWeb.fetch_bytes(url, header_list, timeout_sec, maxi(_limit_for(max_bytes), 0))
 	if not res.ok:
@@ -191,6 +196,7 @@ func _attempt_whole(url: String, header_list: PackedStringArray, decode_text: bo
 ## Awaits [param req]'s [signal HTTPRequest.request_completed], with the stall watchdog running when [member stall_timeout_sec] > 0.
 ## The watchdog cancels a request that received no bytes and changed no client state for that long, and completes it as
 ## [constant RESULT_STALLED] itself: [method HTTPRequest.cancel_request] emits nothing, so a bare await would hang forever.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _await_done(req: HTTPRequest, url: String) -> Array:
 	if stall_timeout_sec <= 0.0 or not is_inside_tree():
 		return await req.request_completed
@@ -206,6 +212,7 @@ func _await_done(req: HTTPRequest, url: String) -> Array:
 
 
 ## The watchdog behind [method _await_done]; returns when the request finishes or is cancelled as stalled.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _watch_stall(req: HTTPRequest, url: String, token: int) -> void:
 	var limit_ms: int = int(stall_timeout_sec * 1000.0)
 	var tick: float = clampf(stall_timeout_sec / 8.0, 0.05, 1.0)
@@ -244,6 +251,7 @@ func _watch_stall(req: HTTPRequest, url: String, token: int) -> void:
 
 
 ## Turns [signal HTTPRequest.request_completed]'s four arguments into a result.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _interpret(
 	completed: Array, url: String, decode_text: bool = true
 ) -> GSResult:
@@ -290,6 +298,7 @@ func _interpret(
 
 ## Maps [enum HTTPRequest.Result] to a [GSError], keeping retryable apart from not. On web
 ## these collapse to CANT_CONNECT because [code]fetch()[/code] will not say why (often CORS).
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _transport_error(result: int, url: String) -> GSError:
 	var e := GSError.new()
 	e.context = {"url": _redact(url), "result": result}

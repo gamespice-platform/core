@@ -123,6 +123,7 @@ static func parse_level(s: String) -> int:
 	return idx
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func level_name(level: int) -> String:
 	if level < 0 or level >= LEVEL_NAMES.size():
 		return "?"
@@ -131,6 +132,7 @@ static func level_name(level: int) -> String:
 
 ## The level as it appears in a console line, padded to a fixed width.
 ## Fixed width so the message column starts in the same place on every line.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func level_column(level: int) -> String:
 	if level < 0 or level >= LEVEL_NAMES.size():
 		return "???" if level_style == LevelStyle.TAG else "?????"
@@ -201,6 +203,7 @@ static func fatal(channel: String, message: String, fields: Dictionary = {}) -> 
 ## Logs at a level chosen at runtime.
 ## Code should call the six named functions (greppable); this is for levels that are data, such as a console command or a bridge.
 ## [constant Level.OFF] is refused: it is a threshold, not a severity.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func at(
 	level: int, channel: String, message: String, fields: Dictionary = {}
 ) -> void:
@@ -213,6 +216,7 @@ static func at(
 ## Logs a [GSResult] failure, or nothing at all on success.
 ## [param level] matters: ERROR means a fault, and an optional subsystem not installed or an unconfigured backbone is
 ## configuration, so pass [constant Level.DEBUG] or [constant Level.WARN] there. [constant Level.OFF] is refused.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func result(
 	channel: String, what: String, res: GSResult, level: int = Level.ERROR
 ) -> void:
@@ -237,6 +241,7 @@ static func result(
 
 ## True when a record at this level and channel would be emitted.
 ## Guard genuinely expensive message construction with it.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func enabled(level: int, channel: String = "") -> bool:
 	if channel == "" or _channel_levels.is_empty():
 		return level >= _level and _level != Level.OFF
@@ -244,6 +249,7 @@ static func enabled(level: int, channel: String = "") -> bool:
 	return level >= threshold and threshold != Level.OFF
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _emit(
 	level: int,
 	channel: String,
@@ -287,6 +293,7 @@ static func _emit(
 
 
 ## The one-line console format: [code]inf net  message key=value[/code].
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func format_line(record: Dictionary) -> String:
 	var level: int = record.get("level", Level.INFO)
 	var parts := PackedStringArray()
@@ -311,6 +318,7 @@ static func format_line(record: Dictionary) -> String:
 
 ## Renders structured fields as [code]key=value[/code] pairs, quoting only what
 ## needs it so the common case stays greppable.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func format_fields(fields: Dictionary) -> String:
 	var out := PackedStringArray()
 	var keys := fields.keys()

@@ -48,6 +48,7 @@ var http_status: int = 0
 var context: Dictionary = {}
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func make(
 	p_code: String,
 	p_message: String,
@@ -61,6 +62,7 @@ static func make(
 
 
 ## Convenience for the very common "HTTP said no" case.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func from_http(status: int, body: String = "") -> GSError:
 	var e := GSError.new()
 	e.http_status = status
@@ -89,6 +91,7 @@ static func from_http(status: int, body: String = "") -> GSError:
 
 
 ## Wraps a Godot [enum Error] so engine calls can join the same result flow.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func from_engine(err: int, what: String = "") -> GSError:
 	var e := GSError.new()
 	e.code = CODE_IO
@@ -97,6 +100,7 @@ static func from_engine(err: int, what: String = "") -> GSError:
 	return e
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func is_retryable() -> bool:
 	return RETRYABLE_CODES.has(code)
 

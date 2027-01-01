@@ -116,6 +116,7 @@ static func _opens_quote(text: String, index: int) -> bool:
 	return index == 0 or " \t[{,:".contains(text[index - 1])
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _strip_comment(text: String) -> String:
 	var quote := ""
 	var index := 0
@@ -536,6 +537,7 @@ static func _fail(source: String, line: int, why: String) -> GSResult:
 
 ## Fetches a nested value by a dotted path. Missing returns [param fallback].
 ## One line instead of a chain of `has()` checks.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func at(tree: Dictionary, path: String, fallback: Variant = null) -> Variant:
 	var node: Variant = tree
 

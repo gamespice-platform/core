@@ -18,6 +18,7 @@ static func success(p_value: Variant = null) -> GSResult:
 	return r
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func failure(p_error: GSError) -> GSResult:
 	var r := GSResult.new()
 	r.ok = false
@@ -54,15 +55,18 @@ func value_or(default: Variant) -> Variant:
 
 
 ## The failure code, or [code]""[/code] on success. Safe to call either way.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func code() -> String:
 	return "" if ok or error == null else error.code
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func is_retryable() -> bool:
 	return (not ok) and error != null and error.is_retryable()
 
 
 ## Re-wraps a failure with a new message, keeping the original as detail.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func wrap(message: String) -> GSResult:
 	if ok:
 		return self
