@@ -75,7 +75,7 @@ func _burst(label: String, server_t: GSTransportWebSocket, client_t: GSTransport
 	print("-- ", label)
 	var s := server_t.create_server(PORT, "127.0.0.1")
 	if not s.ok:
-		_check(false, "listens: %s" % s.message)
+		_check(false, "listens: %s" % s.error.message)
 		return
 	var server := s.value as MultiplayerPeer
 	var ids: Array[int] = []
