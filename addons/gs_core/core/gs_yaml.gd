@@ -111,6 +111,7 @@ static func _prepare(text: String, source: String) -> Variant:
 
 ## Removes a trailing comment, respecting quotes: a `#` inside a quoted string is data.
 ## Whether a quote at [param index] starts a quoted scalar: only at a value start, so the apostrophe in `Bob's map # c` is text.
+# hot-script: rules runs while a file loads. Per-tick work here: WRITE IT IN RUST.
 static func _opens_quote(text: String, index: int) -> bool:
 	return index == 0 or " \t[{,:".contains(text[index - 1])
 
@@ -524,6 +525,7 @@ static func _unquote(text: String) -> String:
 	return text
 
 
+# hot-script: rules runs while a file loads. Per-tick work here: WRITE IT IN RUST.
 static func _fail(source: String, line: int, why: String) -> GSResult:
 	return GSResult.fail(
 		GSError.CODE_PARSE,
