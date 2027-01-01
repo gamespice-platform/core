@@ -575,67 +575,6 @@ func _log_slow_round(cost_usec: int) -> void:
 
 
 # hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
-func _on_drawn() -> void:
-	_start_msec = Time.get_ticks_msec()
-	var now := Time.get_ticks_usec()
-	if _drawn == 0:
-		_first_cost_usec = now - _round_usec
-		if _first_cost_usec > _longest_usec:
-			_longest_usec = _first_cost_usec
-			_longest_items = _round_placed
-		if budget_msec > 0.0 and _first_cost_usec > int(budget_msec * 1000.0):
-			_over_rounds += 1
-		if slow_round_msec > 0.0 and _first_cost_usec >= int(slow_round_msec * 1000.0):
-			_log_slow_round(_first_cost_usec)
-	elif _base_usec < 0 or now - _draw_usec < _base_usec:
-		_base_usec = now - _draw_usec
-	_draw_usec = now
-	_drawn += 1
-	_frames_total += 1
-	if _drawn < frames:
-		return
-	var pass_done := _next >= _items.size()
-	if pass_done and _pass >= _passes.size():
-		_finish()
-		return
-	_drawn = 0
-	for child in get_children():
-		if child != _own_stage and not (child is Light3D and _pass_lights.has(child as Light3D)):
-			child.queue_free()
-	if pass_done:
-		_begin_light_pass()
-	GSLoadProgress.report(GSLoadProgress.MATERIALS, _done_count(), _total())
-	if budget_msec > 0.0:
-		_resize()
-	_place_batch()
-
-
-## Sizes the next budgeted round from the last: its first frame less the cheapest frame seen is
-## what its items cost, and the budget less that frame is the room they get. Each item is priced at the
-## dearer of that mean and the dearest seen lately, so one cheap round cannot size the next for a run of compiles.
-# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
-func _resize() -> void:
-	if _round_placed <= 0:
-		return
-	var base := maxi(_base_usec, 0)
-	# A device whose bare frame already passes the budget still gives the warm-up half of it, or one item a
-	# round would be the whole pace.
-	var room := maxf(budget_msec * 1000.0 - float(base), budget_msec * 500.0)
-	var cost := float(_first_cost_usec - base)
-	var mean := maxf(cost / float(_round_placed), 1.0)
-	if cost > room:
-		_dear_usec = maxf(_dear_usec, mean)
-	else:
-		_dear_usec *= dear_decay
-	var per_item := maxf(mean, _dear_usec)
-	var n := int(room / per_item)
-	if growth > 0.0:
-		n = mini(n, int(float(_round_placed) * growth))
-	_cap = maxi(n, MIN_BATCH)
-	if batch_size > 0:
-		_cap = mini(_cap, batch_size)
-
-
 # hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _finish() -> void:
 	if _done:
@@ -670,11 +609,6 @@ func left() -> int:
 ## Item draws in all passes: the plain one and each light pass.
 func _total() -> int:
 	return _items.size() * (1 + _passes.size())
-
-
-# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
-func _done_count() -> int:
-	return _items.size() * _pass + _next
 
 
 ## The light passes [param flags] ([member light_passes]) asks for, in draw order: each entry the
