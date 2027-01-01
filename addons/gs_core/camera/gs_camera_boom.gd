@@ -5,11 +5,7 @@ extends GSSimCameraBoomNode
 ## ([member spring_length], [member margin], [member collision_mask], [method add_excluded_object]).
 ## Origin is the pivot, +Z where the camera sits; children are placed each frame ([method force_update] cuts). See docs/camera.md.
 
-## How far behind the pivot the camera wants to be.
-@export var spring_length: float = 3.0:
-	set(value):
-		spring_length = maxf(value, 0.0)
-		_rest()
+# spring_length, how far behind the pivot the camera wants to be, is GSSimCameraBoomNode's: a rig eases it every frame.
 
 ## The camera's radius: how far from any surface it stays.
 @export var margin: float = 0.2:
