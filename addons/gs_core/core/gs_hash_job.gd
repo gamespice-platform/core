@@ -103,7 +103,7 @@ func _progress() -> float:
 	return clampf(float(_read) / float(_total), 0.0, 1.0)
 
 
-func _teardown() -> void:
+func _teardown() -> void:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if _file != null:
 		_file.close()
 		_file = null

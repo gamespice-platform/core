@@ -165,7 +165,7 @@ func _shoot_case(case_name: String, pose: Dictionary) -> void:
 	await _frame(Transform3D(basis, from), "%s_%s_between_before" % [_name, case_name])
 
 	var fade := GSCameraFade.new()
-	fade.bodies_fn = func() -> Array: return [between]
+	fade.bodies_fn = func() -> Array: return [between]  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 	fade.focus = me
 	fade.focus_clearance = 0.0
 	_camera.add_child(fade)
@@ -193,7 +193,7 @@ func _shoot_walk_in(pivot: Vector3) -> void:
 	await _frame(Transform3D(basis, pivot), "%s_walk_in_before" % _name)
 
 	var fade := GSCameraFade.new()
-	fade.bodies_fn = func() -> Array: return [bot]
+	fade.bodies_fn = func() -> Array: return [bot]  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 	_camera.add_child(fade)
 	for i in 20:
 		await process_frame
