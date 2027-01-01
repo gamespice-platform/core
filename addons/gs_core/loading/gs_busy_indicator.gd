@@ -98,6 +98,7 @@ func _ready() -> void:
 
 
 ## The indicator registered by a gate or a game, or null.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func current() -> GSBusyIndicator:
 	var s: Variant = GSRegistry.get_service(SERVICE)
 	return s as GSBusyIndicator if s is GSBusyIndicator else null
@@ -120,6 +121,7 @@ func update(reason: StringName, fraction: float, text: String = "", detail: Stri
 
 
 ## Ends [param reason]. When the last one ends the panel waits for steady frames, then goes.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func end(reason: StringName) -> void:
 	if not _sources.has(reason):
 		return
@@ -268,6 +270,7 @@ func _clear_downloads() -> void:
 			fail("Could not clear downloaded content. Use the menu's Clear downloaded content, or free browser storage.")
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _start_tail() -> void:
 	_tail = true
 	_steady = 0

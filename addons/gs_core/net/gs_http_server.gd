@@ -93,6 +93,7 @@ func start_from_config(cfg: Dictionary) -> GSResult:
 		str(cfg.get("cert", "")) if native else "", str(cfg.get("key", "")) if native else "")
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func stop() -> void:
 	for c in _conns:
 		_close(c)

@@ -145,6 +145,7 @@ func _build_headers(extra: Dictionary) -> PackedStringArray:
 
 ## Lowercases header names so lookups do not depend on a server's casing.
 ## Header names are case-insensitive and real servers disagree (`ETag`, `etag`).
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _parse_headers(raw: PackedStringArray) -> Dictionary:
 	var out := {}
 	for line in raw:
@@ -156,6 +157,7 @@ func _parse_headers(raw: PackedStringArray) -> Dictionary:
 	return out
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _parse_json(response: Variant) -> GSResult:
 	var r: Dictionary = response
 	var text: String = r["body_text"]

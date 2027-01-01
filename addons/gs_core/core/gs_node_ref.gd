@@ -120,6 +120,7 @@ static func of_service(s: StringName) -> GSNodeRef:
 ## Builds a ref that creates the node if it is missing, for optional infrastructure (a timer,
 ## a spawner). [param script_or_class] takes a [Script], a class name String or StringName,
 ## or a built-in class reference such as [code]Node[/code].
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func of_created(
 	child_name: StringName,
 	script_or_class: Variant

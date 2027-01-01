@@ -23,6 +23,7 @@ static var _shape: RegEx
 ## digits with an optional fraction (".5GB" too), optional whitespace, an optional unit. No exponent ("1e3"),
 ## sign, grouping ("1_000") or inner spaces ("1 2GB"). A fraction of a unit rounds to the nearest byte;
 ## a bare byte count (or "B") must be whole.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func parse(text: String, field: String = "size") -> GSResult:
 	if _shape == null:
 		_shape = RegEx.create_from_string("^(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*([A-Za-z]*)$")
@@ -42,6 +43,7 @@ static func parse(text: String, field: String = "size") -> GSResult:
 
 
 ## [method parse] for a value that may already be a number (a JSON file holds either).
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func parse_variant(value: Variant, field: String = "size") -> GSResult:
 	if value is int:
 		if int(value) < 0:

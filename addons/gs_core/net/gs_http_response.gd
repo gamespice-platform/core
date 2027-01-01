@@ -43,6 +43,7 @@ static func html(s: String, p_status: int = 200) -> GSHttpResponse:
 
 
 ## A plain error page for [param p_status].
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func error(p_status: int, detail: String = "") -> GSHttpResponse:
 	var msg := "%d %s" % [p_status, REASONS.get(p_status, "Error")]
 	return text(p_status, msg if detail.is_empty() else msg + "\n" + detail + "\n")

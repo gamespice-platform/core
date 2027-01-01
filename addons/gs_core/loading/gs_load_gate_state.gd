@@ -197,6 +197,7 @@ func _keep_audio_muted() -> void:
 		AudioServer.set_bus_mute(0, true)
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _mute_audio() -> void:
 	if _audio_muted or not mute_audio or not is_inside_tree():
 		return

@@ -67,6 +67,7 @@ static func parse_file(path: String) -> GSResult:
 
 ## Strips comments and blank lines, and measures each remaining line's indent.
 ## Returns rows or a [GSResult] failure. A tab in the indent is refused: editors disagree on its width.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func _prepare(text: String, source: String) -> Variant:
 	var rows: Array = []
 	var number := 0

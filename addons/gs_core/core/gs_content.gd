@@ -12,6 +12,7 @@ const CHANNEL := "gs.content"
 
 
 ## The cloud client, or null when this deployment has none; null is a supported answer.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func client() -> Object:
 	return GSRegistry.get_service(SERVICE)
 

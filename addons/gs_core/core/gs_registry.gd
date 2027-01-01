@@ -145,6 +145,7 @@ static func require(name: StringName, expected_class: String = "") -> GSResult:
 
 ## Waits until [param name] is registered, then returns it. Times out so a typo surfaces
 ## as a boot error and not a scene that never loads.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func await_service(
 	name: StringName,
 	timeout_sec: float = 10.0

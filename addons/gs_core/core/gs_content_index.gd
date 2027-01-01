@@ -121,6 +121,7 @@ func set_session(p_session: StringName) -> void:
 	session_changed.emit(p_session)
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func session() -> StringName:
 	return _session
 

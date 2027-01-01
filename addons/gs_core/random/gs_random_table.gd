@@ -47,11 +47,13 @@ var _deck: PackedInt32Array = PackedInt32Array()
 var _deck_pos: int = 0
 
 
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func size() -> int:
 	return ids.size()
 
 
 ## Appends an entry. Returns self, so a table reads as a list.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func add(
 	id: StringName,
 	weight: float = 1.0,

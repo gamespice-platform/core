@@ -43,6 +43,7 @@ static func overridden(owner: Object, base: Script, hooks: PackedStringArray, sy
 ## Reports, once per script and as an error, the [param methods] of [param base] that [param owner]'s script overrides
 ## although [param system] runs in GameSpice Sim and has no place left to call them; [param instead] says what to
 ## override. For a method whose step is gone: one the native loop can still ask belongs in [method overridden].
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func moved(owner: Object, base: Script, methods: PackedStringArray, system: String, instead: String) -> void:
 	var script: Script = owner.get_script()
 	if script == null or base == null or script == base:

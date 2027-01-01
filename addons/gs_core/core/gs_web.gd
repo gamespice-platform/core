@@ -347,6 +347,7 @@ static func estimate_storage() -> GSResult:
 
 
 ## Whether [method fetch_bytes] can run: a browser whose page loads a gs_web.js with fetchStart.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func can_fetch_bytes() -> bool:
 	var b := bridge()
 	if b == null or not b.has_method("js_buffer_to_packed_byte_array"):
@@ -358,6 +359,7 @@ static func can_fetch_bytes() -> bool:
 ## A GET read whole by the browser, as [code]{status, headers (PackedStringArray "k: v"), body}[/code].
 ## [HTTPRequest] on web reads one stream chunk per frame, so a large body arrives at chunk x fps; this does not.
 ## Fails CODE_UNSUPPORTED when [method can_fetch_bytes] is false, CODE_INVALID over [param max_bytes] (0 = none).
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func fetch_bytes(url: String, header_list: PackedStringArray, timeout_s: float, max_bytes: int = 0) -> GSResult:
 	if not can_fetch_bytes():
 		return GSResult.fail(GSError.CODE_UNSUPPORTED, "The page cannot fetch a whole body.")

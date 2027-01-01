@@ -27,6 +27,7 @@ static func failure(p_error: GSError) -> GSResult:
 
 
 ## Shorthand for [code]failure(GSError.make(code, message, detail))[/code].
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func fail(
 	code: String,
 	message: String,

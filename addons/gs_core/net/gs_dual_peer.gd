@@ -30,6 +30,7 @@ var enet: MultiplayerPeer:
 
 
 ## Joins two server peers, either of them null, into one. Null without GameSpice Sim's library.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func join(
 	p_websocket: MultiplayerPeer, p_enet: MultiplayerPeer, p_demux: GSUdpDemux, p_screen: GSTcpScreen = null
 ) -> GSDualPeer:

@@ -83,6 +83,7 @@ func waiting_count() -> int:
 	return native.call(&"waiting_count") if native != null else 0
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func close() -> void:
 	if native != null:
 		native.call(&"close")

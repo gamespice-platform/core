@@ -53,6 +53,7 @@ static func normalize(section: Dictionary, list_key: String, warnings: PackedStr
 
 ## Layers specs, weakest first. Scalars override; a rotation of the same name has its entries
 ## replaced (a list replaces a list) and its own mode/cooldown merged.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func layer(specs: Array) -> Dictionary:
 	var out := {"rotation": "", "mode": "", "cooldown": -1, "rotations": {}, "commands": {"names": {}}}
 	for s: Variant in specs:
@@ -107,6 +108,7 @@ static func active_name(spec: Dictionary, requested: String = "") -> String:
 	return str(rots.keys()[0]) if rots.size() == 1 else ""
 
 
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func mode_of(spec: Dictionary, name: String) -> String:
 	var m := str(((spec.get("rotations", {}) as Dictionary).get(name, {}) as Dictionary).get("mode", ""))
 	if m == "":
@@ -224,6 +226,7 @@ static func _members_name(members: PackedStringArray, id: String) -> bool:
 	return false
 
 
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func _entries(v: Variant) -> PackedStringArray:
 	var out := PackedStringArray()
 	if v is Array:

@@ -180,6 +180,7 @@ static func trace(channel: String, message: String, fields: Dictionary = {}) -> 
 	_emit(Level.TRACE, channel, message, fields)
 
 
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func debug(channel: String, message: String, fields: Dictionary = {}) -> void:
 	_emit(Level.DEBUG, channel, message, fields)
 

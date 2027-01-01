@@ -16,17 +16,20 @@ var unknown_keys: PackedStringArray = PackedStringArray()
 
 ## Prefix for [method apply_env], e.g. [code]"GS_SERVER_"[/code].
 ## Return [code]""[/code] to disable environment overrides (content configs, not deployment).
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func env_prefix() -> String:
 	return ""
 
 
 ## Prefix for [method apply_cli], e.g. [code]"--sv-"[/code].
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func cli_prefix() -> String:
 	return ""
 
 
 ## Properties that must never be settable from the environment or command line.
 ## Override for secrets: environment and argv are readable by other processes.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func sensitive_keys() -> PackedStringArray:
 	return PackedStringArray()
 
@@ -34,6 +37,7 @@ func sensitive_keys() -> PackedStringArray:
 ## Integer keys that hold a byte size. A file, environment or command-line value for one may be text such as
 ## [code]4GB[/code] or [code]512MiB[/code] ([GSBytes]); anything unparseable or negative is refused naming the key.
 ## A plain number still means bytes.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func size_keys() -> PackedStringArray:
 	return PackedStringArray()
 
@@ -88,6 +92,7 @@ func has_key(key: String) -> bool:
 
 ## Applies a dictionary of overrides; keys match after normalisation (max_players, maxPlayers, max-players).
 ## Returns the keys applied. Unknown keys go to [member unknown_keys], not fatal: a newer file must still boot.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func apply_dictionary(
 	d: Dictionary,
 	layer_name: String = "dict",
@@ -137,6 +142,7 @@ func apply_dictionary(
 
 
 ## [method _coerce] for property [param key]: a [method size_keys] entry reads sizes through [GSBytes].
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func _coerce_key(key: String, value: Variant) -> GSResult:
 	if _property_type(key) == TYPE_INT and size_keys().has(key):
 		return GSBytes.parse_variant(value, key)
@@ -180,6 +186,7 @@ static func _normalise_key(s: String) -> String:
 
 ## Converts a config-file or environment value to a property's declared type.
 ## Environment and argv values are strings; strictness here reports a bad value with its key at boot.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func _coerce(value: Variant, want: int) -> GSResult:
 	if want == TYPE_NIL:
 		return GSResult.success(value)
@@ -231,6 +238,7 @@ func _coerce(value: Variant, want: int) -> GSResult:
 	return _expected(want, have)
 
 
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func _expected(want: int, have: int) -> GSResult:
 	return GSResult.fail(
 		GSError.CODE_INVALID,
@@ -238,6 +246,7 @@ func _expected(want: int, have: int) -> GSResult:
 	)
 
 
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func _coerce_bool(value: Variant, have: int) -> GSResult:
 	if have == TYPE_STRING or have == TYPE_STRING_NAME:
 		var s := str(value).strip_edges().to_lower()
@@ -251,6 +260,7 @@ func _coerce_bool(value: Variant, have: int) -> GSResult:
 	return _expected(TYPE_BOOL, have)
 
 
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func _coerce_int(value: Variant, have: int) -> GSResult:
 	if have == TYPE_FLOAT:
 		return GSResult.success(int(value))
@@ -271,6 +281,7 @@ func _coerce_int(value: Variant, have: int) -> GSResult:
 
 ## Reads a list from an Array, a JSON array string, or a comma-separated string.
 ## The last form makes environment lists work: [code]GS_SERVER_ADMINS=alice,bob[/code].
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 static func _to_string_list(value: Variant) -> Variant:
 	var have := typeof(value)
 

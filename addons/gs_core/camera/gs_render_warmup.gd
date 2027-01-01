@@ -319,6 +319,7 @@ func batch_count() -> int:
 
 ## Puts the next round up and returns how many were placed: [member batch_size] items, or under a
 ## budget, [member _cap] instances or half the budget's time, whichever comes first.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _place_batch() -> int:
 	var budgeted := budget_msec > 0.0
 	var end := _items.size() if batch_size <= 0 or budgeted else mini(_next + batch_size, _items.size())
@@ -345,6 +346,7 @@ func _place_batch() -> int:
 	return i
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _instance_for(item: Variant) -> Node3D:
 	if item is ParticleProcessMaterial or (item is ShaderMaterial and (item as ShaderMaterial).shader != null and (item as ShaderMaterial).shader.get_mode() == Shader.MODE_PARTICLES):
 		var gp := GPUParticles3D.new()
@@ -412,6 +414,7 @@ func _instance_for(item: Variant) -> Node3D:
 	return null
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _new_instance() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -493,6 +496,7 @@ func _make_stage(viewport: Viewport, src: Camera3D) -> SubViewport:
 
 ## One triangle of each surface whose (material, vertex format) has not been drawn yet, in the
 ## surface's own format so its pipeline is the one the full mesh will use. Null if nothing is new.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _proxy_for(source: Mesh) -> ArrayMesh:
 	var mesh := source
 	if not (source is ArrayMesh):
@@ -522,6 +526,7 @@ func _proxy_for(source: Mesh) -> ArrayMesh:
 
 ## The first triangle of a surface's arrays, every per-vertex array cut to its three vertices and
 ## moved to the origin; empty when the surface has fewer than three.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func _first_triangle(arrays: Array) -> Array:
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var count := verts.size()
@@ -552,6 +557,7 @@ static func _first_triangle(arrays: Array) -> Array:
 
 
 ## Names the items of the round just drawn (resource path, else class and name) for the slow-round line.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _log_slow_round(cost_usec: int) -> void:
 	var names: Array[String] = []
 	for i in range(_round_first, mini(_next, _items.size())):
@@ -568,6 +574,7 @@ func _log_slow_round(cost_usec: int) -> void:
 	GSLog.info(CHANNEL, "slow warm-up round %d: %.0f ms for %d items: %s" % [_rounds, cost_usec / 1000.0, _round_placed, " | ".join(names)], {"round": _rounds, "msec": cost_usec / 1000.0})
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _on_drawn() -> void:
 	_start_msec = Time.get_ticks_msec()
 	var now := Time.get_ticks_usec()
@@ -606,6 +613,7 @@ func _on_drawn() -> void:
 ## Sizes the next budgeted round from the last: its first frame less the cheapest frame seen is
 ## what its items cost, and the budget less that frame is the room they get. Each item is priced at the
 ## dearer of that mean and the dearest seen lately, so one cheap round cannot size the next for a run of compiles.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _resize() -> void:
 	if _round_placed <= 0:
 		return
@@ -628,6 +636,7 @@ func _resize() -> void:
 		_cap = mini(_cap, batch_size)
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _finish() -> void:
 	if _done:
 		return
@@ -653,6 +662,7 @@ func _exit_tree() -> void:
 
 
 ## Items not put up yet, counting the light passes still to come.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func left() -> int:
 	return _items.size() - _next + _items.size() * (_passes.size() - _pass)
 
@@ -662,6 +672,7 @@ func _total() -> int:
 	return _items.size() * (1 + _passes.size())
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _done_count() -> int:
 	return _items.size() * _pass + _next
 
@@ -690,6 +701,7 @@ func light_pass() -> int:
 
 ## Starts the next light pass: the last pass's lights go, this one's go up, and the queue is drawn from the top.
 ## Meshes are proxied again: a proxy is made only for a (material, format) not drawn yet, and every one was.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _begin_light_pass() -> void:
 	for light in _pass_lights:
 		if is_instance_valid(light):
@@ -709,6 +721,7 @@ func _begin_light_pass() -> void:
 
 
 ## A light of [param kind] at the near plane facing the items, reaching them and nothing past them.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _pass_light(kind: int, shadowed: bool) -> Light3D:
 	var light: Light3D
 	if kind == LIGHT_SPOT:

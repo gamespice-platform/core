@@ -42,6 +42,7 @@ static func ray(space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D
 	return r
 
 
+# hot-script: hook the native shot path does this itself; the script is for an overridden trace or a direct call on an event. Per-tick work here: WRITE IT IN RUST.
 static func shape(
 	space: PhysicsDirectSpaceState3D, q: PhysicsShapeQueryParameters3D, max_results: int = 32, system: StringName = &""
 ) -> Array[Dictionary]:
@@ -53,6 +54,7 @@ static func shape(
 	return r
 
 
+# hot-script: hook the native shot path does this itself; the script is for an overridden trace or a direct call on an event. Per-tick work here: WRITE IT IN RUST.
 static func point(
 	space: PhysicsDirectSpaceState3D, q: PhysicsPointQueryParameters3D, max_results: int = 32, system: StringName = &""
 ) -> Array[Dictionary]:
@@ -64,6 +66,7 @@ static func point(
 	return r
 
 
+# hot-script: hook the native shot path does this itself; the script is for an overridden trace or a direct call on an event. Per-tick work here: WRITE IT IN RUST.
 static func collide_shape(
 	space: PhysicsDirectSpaceState3D, q: PhysicsShapeQueryParameters3D, max_results: int = 32, system: StringName = &""
 ) -> Array[Vector3]:
@@ -75,6 +78,7 @@ static func collide_shape(
 	return r
 
 
+# hot-script: hook the native shot path does this itself; the script is for an overridden trace or a direct call on an event. Per-tick work here: WRITE IT IN RUST.
 static func move_and_collide(
 	body: PhysicsBody3D, motion: Vector3, test_only: bool = false, safe_margin: float = 0.001, system: StringName = &""
 ) -> KinematicCollision3D:
@@ -86,6 +90,7 @@ static func move_and_collide(
 	return r
 
 
+# hot-script: hook the native shot path does this itself; the script is for an overridden trace or a direct call on an event. Per-tick work here: WRITE IT IN RUST.
 static func body_test_motion(
 	body: RID, params: PhysicsTestMotionParameters3D, result: PhysicsTestMotionResult3D = null, system: StringName = &""
 ) -> bool:

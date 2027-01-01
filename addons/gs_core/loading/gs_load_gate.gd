@@ -205,6 +205,7 @@ func set_progress(fraction: float, text: String = "") -> void:
 
 ## What the cover says now: the progress text, else (not open) the newest [GSLoadProgress] stage's line, else the newest hold's, else
 ## [member default_text].
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func status_text() -> String:
 	if _progress_text != "":
 		return _progress_text
@@ -225,6 +226,7 @@ func status_text() -> String:
 
 
 ## The fraction a cover shows: the one [method set_progress] gave, else (closed or warming) the newest [GSLoadProgress] stage's, else -1.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func progress() -> float:
 	if _fraction >= 0.0 or _state == State.OPEN:
 		return _fraction
@@ -324,6 +326,7 @@ func hosted_by(host: Object) -> void:
 		host.call(&"adopt_load_gate", self)
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func is_hosted() -> bool:
 	return _host != null and is_instance_valid(_host)
 
@@ -340,6 +343,7 @@ func _touch(reason: StringName) -> void:
 	_order.append(reason)
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _close() -> void:
 	_settled = 0
 	_settle_done = false
@@ -516,6 +520,7 @@ func _on_own_warm_finished(count: int, warm: Node, started: int) -> void:
 		_open()
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _cancel_warmup() -> void:
 	if _warmup != null and is_instance_valid(_warmup):
 		_warmup.cancel()
@@ -543,6 +548,7 @@ func _open() -> void:
 		parent.emit_signal(&"ready_to_show")
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _freeze_all() -> void:
 	for id: int in _frozen.keys():
 		if not _freeze_one(_frozen[id]):
@@ -556,6 +562,7 @@ func _restore_all() -> void:
 
 
 ## False when the node is gone.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _freeze_one(entry: Dictionary) -> bool:
 	var node := (entry["ref"] as WeakRef).get_ref() as Node
 	if node == null:
@@ -598,6 +605,7 @@ func _make_cover() -> Node:
 	return GSLoadingCover.new()
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _show_own_cover() -> void:
 	if not is_inside_tree():
 		return
@@ -629,6 +637,7 @@ func is_cover_showing() -> bool:
 	return _cover_made and is_instance_valid(cover) and cover.has_method(&"is_showing") and bool(cover.call(&"is_showing"))
 
 
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func _reason_strings() -> Array:
 	return _order.map(func(r: StringName) -> String: return String(r))
 

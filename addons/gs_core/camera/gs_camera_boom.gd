@@ -114,6 +114,7 @@ func place(delta: float) -> void:
 
 
 ## With no library to place them each frame, the children stand where the camera would be with nothing in the way.
+# hot-script: rules runs at setup or on an event: config, files, results and logs. Per-tick work here: WRITE IT IN RUST.
 func _rest() -> void:
 	if probe == null or not probe.is_free or not is_inside_tree():
 		return

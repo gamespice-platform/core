@@ -65,6 +65,7 @@ static func finish(stage: StringName) -> void:
 
 ## Says bytes of a content download just arrived ([GSHttp]'s stall watchdog calls it, about once a second): a closed
 ## [GSLoadGate] counts its timeout from here, so a big map on a slow line is slow, not stuck.
+# hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 static func note_arrival() -> void:
 	_arrived_msec = Time.get_ticks_msec()
 
