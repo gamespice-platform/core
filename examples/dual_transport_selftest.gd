@@ -3,8 +3,11 @@ extends "dual_transport/selftest_base.gd"
 ## Exercises [GSTransportDual]: a WebSocket and an ENet client on one server, a query datagram on the same UDP port, and the routing between them.
 ## Real loopback sockets and peers: the point is the seam between two engine peers, and a mock would only test the mock.
 
-const SECTIONS := 17
-const CHECKS := 104
+const SECTIONS := 18
+const CHECKS := 108
+
+## Checks this library is too old to answer; named in the output.
+var _skipped := 0
 
 func _ready() -> void:
 	GSLog.set_level(GSLog.Level.DEBUG if OS.get_environment("DUAL_DEBUG") != "" else GSLog.Level.ERROR)
@@ -25,6 +28,7 @@ func _run() -> void:
 	await _test_routing()
 	await _test_metered_clients()
 	await _test_query_on_shared_port()
+	await _test_unconnected_relays()
 	await _test_disconnect_closes_relay()
 	await _test_leaving_together()
 	await _test_websocket_leaving()
@@ -49,10 +53,10 @@ func _run() -> void:
 		get_tree().quit(1)
 		return
 
-	if _passed + _failed != CHECKS:
+	if _passed + _failed != CHECKS - _skipped:
 		_line(
 			"ERROR: %d checks ran, %d expected. A section aborted part-way."
-			% [_passed + _failed, CHECKS]
+			% [_passed + _failed, CHECKS - _skipped]
 		)
 		get_tree().quit(1)
 		return
@@ -272,6 +276,37 @@ func _test_query_on_shared_port() -> void:
 	_check(_server.demux.relay_count() == relays_before, "noise from a stranger opens no relay")
 	_check(GSUdpDemux.is_enet_connect(PackedByteArray([0x7F, 0xFF, 0, 0])), "an unassigned ENet header reads as a connect")
 	q.close()
+
+
+func _test_unconnected_relays() -> void:
+	_section("Relays whose ENet peer never connects are few and short-lived")
+	if _en == null:
+		return
+
+	var native: RefCounted = _server.demux.native
+	var bounded := native.get(&"max_pending_per_ip") != null
+	var strays: Array[PacketPeerUDP] = []
+	if bounded:
+		for i in 12:
+			var stray := PacketPeerUDP.new()
+			stray.set_dest_address("127.0.0.1", PORT)
+			stray.put_packet(PackedByteArray([0x7F, 0xFF, 0, 0]))
+			strays.append(stray)
+		await _pump_frames(10)
+		_check(_server.demux.relay_count() == 1 + int(native.get(&"max_pending_per_ip")),
+			"one address holds a bounded number of unconnected relays")
+	else:
+		_skipped += 2
+		_line("  skipped 2 checks: this GameSpice Sim library has no unconnected-relay limit")
+
+	# Past the handshake window; the connected client must keep its relay.
+	await _pump_until(func() -> bool: return false, 11.0)
+	if bounded:
+		_check(_server.demux.relay_count() == 1, "unconnected relays are closed after the handshake window")
+	_check(not _disconnected_ids.has(_en.get_unique_id()), "the connected ENet client stays")
+	_check(_server.demux.relay_count() >= 1, "and keeps its relay")
+	for stray in strays:
+		stray.close()
 
 
 func _test_disconnect_closes_relay() -> void:
