@@ -12,14 +12,14 @@ const PORT_LAST := 28330
 const BODY := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\
 abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-const CHECKS := 73
+const CHECKS := 76
 
 ## The scratch directory. Removed at the start of every run and at the end.
 const SCRATCH := "user://http_selftest"
 
 ## Sections entered against sections that ran to their last line, and against this: a runtime error aborts a section silently,
 ## and a section that bailed after a failed guard counts as unfinished on purpose. The CHECKS total is the other half (docs/testing.md).
-const SECTIONS := 13
+const SECTIONS := 14
 
 var _passed := 0
 var _failed := 0
@@ -70,6 +70,7 @@ func _run() -> void:
 	await _test_resume_failure_preserves_partial()
 	await _test_range_not_satisfiable()
 	await _test_retry_after()
+	await _test_write_retries()
 	await _test_max_bytes()
 	await _test_stall()
 	_test_append_file()
@@ -254,6 +255,31 @@ func _test_retry_after() -> void:
 		_check(res.error.retry_after == 7.0,
 			"carries the server's Retry-After", str(res.error.retry_after))
 		_check(res.error.is_retryable(), "and is retryable")
+	_done()
+
+
+func _test_write_retries() -> void:
+	_section("only reads are retried unless a caller asks")
+
+	_mode = "error"
+	_http.max_retries = 1
+	var base := _http.retry_base_sec
+	_http.retry_base_sec = 0.05
+
+	_requests.clear()
+	await _http.request(HTTPClient.METHOD_GET, _url())
+	_check(_requests.size() == 2, "a failed GET is sent again", str(_requests.size()))
+	_requests.clear()
+	await _http.post_json(_url(), {})
+	_check(_requests.size() == 1, "a failed POST is sent once", str(_requests.size()))
+	_http.retry_writes = true
+	_requests.clear()
+	await _http.post_json(_url(), {})
+	_check(_requests.size() == 2, "and again when retry_writes is on", str(_requests.size()))
+
+	_http.retry_writes = false
+	_http.max_retries = 0
+	_http.retry_base_sec = base
 	_done()
 
 

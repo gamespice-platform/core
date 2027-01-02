@@ -37,6 +37,10 @@ const MAX_POOL := 16
 ## Extra attempts after the first. 0 disables retrying.
 @export_range(0, 10, 1) var max_retries: int = 2
 
+## Retry POST, PUT, DELETE and PATCH too. Off by default: only GET and HEAD are sent again, since a request
+## that timed out may already have been applied. Turn it on only for endpoints where a repeat is harmless.
+@export var retry_writes: bool = false
+
 ## Delay before the first retry. Doubles each attempt.
 @export_range(0.05, 30.0, 0.05) var retry_base_sec: float = 0.5
 
