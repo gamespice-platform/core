@@ -110,3 +110,4 @@ A pack says what it needs at its root: `{"format": 1, "addons": {"gs_net": 3}}`.
 - 73: `GSItemSettings` and `GSItemSettingsStore`: the settings a workshop item ships with and the player's choices per game; [item-settings.md](item-settings.md).
 - 74: `GSItemSettingsStore.claim` (one account's choices at a time on a shared device) and `forget_servers`; a schema is capped (64 fields, 64 enum values, 400 characters a text).
 - 75: the camera needs GameSpice Sim API 211: `GSCameraProbe.place`, `is_free`, `GSNativeHooks.make`. Gone, with no caller in any family repository, so OLDEST stays: `GSCameraFade.native`, `CROWD_CLASS`, `GSCameraProbe.LOOK_AHEAD_SAMPLES`.
+- 76: `GSHttp.retry_writes`. POST, PUT, DELETE and PATCH are sent once unless it is set; GET and HEAD still follow `max_retries`.

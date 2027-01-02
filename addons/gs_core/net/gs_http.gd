@@ -74,7 +74,7 @@ func get_bytes(path: String, headers: Dictionary = {}, max_bytes: int = 0) -> GS
 	return GSResult.success(response["body"])
 
 
-## Performs a request with retries. The value is [code]{status, headers, body, body_text,
+## Performs a request, retrying a GET or HEAD (anything with [member retry_writes]). The value is [code]{status, headers, body, body_text,
 ## attempts}[/code]; a failure carries the status and the first 512 bytes of the body.
 func request(
 	method: int,
@@ -107,8 +107,10 @@ func _request(
 
 	var attempt := 0
 	var last: GSResult = null
+	var repeatable := retry_writes or method == HTTPClient.METHOD_GET or method == HTTPClient.METHOD_HEAD
+	var retries := max_retries if repeatable else 0
 
-	while attempt <= max_retries:
+	while attempt <= retries:
 		attempt += 1
 
 		if whole_body:
@@ -121,7 +123,7 @@ func _request(
 			v["attempts"] = attempt
 			return GSResult.success(v)
 
-		if attempt > max_retries or not last.is_retryable():
+		if attempt > retries or not last.is_retryable():
 			break
 
 		var delay := _backoff_delay(attempt, last.error)
