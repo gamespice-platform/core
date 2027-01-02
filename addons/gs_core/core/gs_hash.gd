@@ -86,10 +86,7 @@ static func constant_time_equal(a: PackedByteArray, b: PackedByteArray) -> bool:
 	if a.size() != b.size():
 		return false
 
-	var diff := 0
-	for i in range(a.size()):
-		diff |= a[i] ^ b[i]
-	return diff == 0
+	return Crypto.new().constant_time_compare(a, b)
 
 
 # hot-script: rules runs on an event: sign-in, manifest, save and replay file hashing. Per-tick work here: WRITE IT IN RUST.

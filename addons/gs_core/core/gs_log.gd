@@ -319,18 +319,9 @@ static func format_line(record: Dictionary) -> String:
 
 ## Renders structured fields as [code]key=value[/code] pairs, quoting only what
 ## needs it so the common case stays greppable.
-# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimListRules.log_fields
 static func format_fields(fields: Dictionary) -> String:
-	var out := PackedStringArray()
-	var keys := fields.keys()
-	keys.sort()
-	for k in keys:
-		var v: Variant = fields[k]
-		var s := str(v)
-		if s.contains(" ") or s.contains("=") or s == "":
-			s = "\"%s\"" % s.replace("\"", "\\\"")
-		out.append("%s=%s" % [str(k), s])
-	return " ".join(out)
+	return ClassDB.class_call_static(&"GSSimListRules", &"log_fields", fields)
 
 
 ## Renders a record as one JSON object per line, for log shippers.

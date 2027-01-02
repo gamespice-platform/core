@@ -95,9 +95,7 @@ func start_from_config(cfg: Dictionary) -> GSResult:
 
 # hot-script: rules runs while loading, connecting or on a web request. Per-tick work here: WRITE IT IN RUST.
 func stop() -> void:
-	for c in _conns:
-		_close(c)
-	_conns.clear()
+	close_connections()
 	if _server != null:
 		_server.stop()
 		GSLog.info(CHANNEL, "stopped", {"requests": requests, "rejected": rejected})
